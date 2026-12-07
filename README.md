@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="Reader_Sari Yuz - R. F. Kuang.epub_p.png" alt="KOReader Physical Page Sync Preview">
+  <img src="menu.jpeg" alt="KOReader Physical Page Sync Preview">
 </p>
 
 # KOReader Physical Page Sync (Ninja Engine v4)
