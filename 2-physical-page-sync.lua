@@ -1356,6 +1356,43 @@ local function installBookMapHooks()
     end
 end
 
+local _pagebrowser_hooks_installed = false
+local function installPageBrowserHooks()
+    if _pagebrowser_hooks_installed then return end
+    local ok_pb, PageBrowserWidget = pcall(require, "ui/widget/pagebrowserwidget")
+    if not ok_pb or not PageBrowserWidget or type(PageBrowserWidget.update) ~= "function" then
+        return
+    end
+    _pagebrowser_hooks_installed = true
+    if not PageBrowserWidget._yanllsama_orig_update then
+        PageBrowserWidget._yanllsama_orig_update = PageBrowserWidget.update
+        PageBrowserWidget.update = function(self_pb, ...)
+            local doc_settings = self_pb.ui and self_pb.ui.doc_settings
+            local phys_pages = getActivePhysicalPages(doc_settings)
+            if phys_pages and self_pb.read_pages and self_pb._yanllsama_read_pages_mapped ~= self_pb.read_pages
+                and self_pb.nb_pages and self_pb.nb_pages > 0 and self_pb.ui and self_pb.ui.document then
+                local cre_to_phys = getBookMapPageConverters(self_pb.ui, phys_pages)
+                local offset = getActivePageOffset(doc_settings)
+                local src_read = self_pb.read_pages
+                local mapped = {}
+                for cre_p = 1, self_pb.nb_pages do
+                    local phys_p = cre_to_phys(cre_p)
+                    if offset ~= 0 then
+                        phys_p = math.max(1, math.min(phys_pages, phys_p + offset))
+                    end
+                    local info = src_read[phys_p]
+                    if info then
+                        mapped[cre_p] = info
+                    end
+                end
+                self_pb.read_pages = mapped
+                self_pb._yanllsama_read_pages_mapped = mapped
+            end
+            return PageBrowserWidget._yanllsama_orig_update(self_pb, ...)
+        end
+    end
+end
+
 local _pagemap_hooks_installed = false
 local function installPageMapHooks()
     if _pagemap_hooks_installed then return end
@@ -2885,6 +2922,7 @@ function ReaderStatistics:initData()
     end
 
     installBookMapHooks()
+    installPageBrowserHooks()
     installPageMapHooks()
     installTocHooks()
 
