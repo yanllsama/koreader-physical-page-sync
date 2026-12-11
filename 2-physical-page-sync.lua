@@ -33,6 +33,17 @@ local _ = require("gettext")
 local T = ffiUtil.template
 local N_ = _.ngettext
 
+local function L(msgid)
+    local tr_fn = _G._yanllsama_pps_translate
+    if type(tr_fn) == "function" then
+        local translated = tr_fn(msgid)
+        if translated then
+            return translated
+        end
+    end
+    return _(msgid)
+end
+
 local function getCurrentReaderUI()
     local ok_rui, ReaderUI = pcall(require, "apps/reader/readerui")
     if ok_rui and ReaderUI and ReaderUI.instance then
@@ -48,6 +59,33 @@ local MAX_PAGETURNS_BEFORE_FLUSH = 5
 
 local function getDbPath(stats)
     return (stats and stats.settings and stats.settings.db_file) or db_location
+end
+
+local function withDb(stats, fn)
+    local path = getDbPath(stats)
+    if not path then return false, nil end
+    local conn = SQ3.open(path)
+    if not conn then return false, nil end
+    local ok, r1, r2, r3, r4, r5, r6 = pcall(fn, conn)
+    pcall(conn.close, conn)
+    if not ok then
+        logger.warn("PhysicalPageSync: SQLite operation failed:", r1)
+        return false, nil
+    end
+    return true, r1, r2, r3, r4, r5, r6
+end
+
+local function updateBookPagesInDB(stats, new_pages)
+    if not stats or not stats.id_curr_book or not new_pages or new_pages <= 0 then
+        return
+    end
+    withDb(stats, function(conn)
+        local stmt = conn:prepare("UPDATE book SET pages = ? WHERE id = ? AND pages != ?;")
+        if stmt then
+            stmt:reset():bind(new_pages, stats.id_curr_book, new_pages):step()
+            stmt:close()
+        end
+    end)
 end
 
 local STATISTICS_SQL_BOOK_CAPPED_TOTALS_QUERY = [[
@@ -72,8 +110,30 @@ local STATISTICS_SQL_BOOK_TOTALS_QUERY = [[
 -- 1. Shared Sync Helpers & Font Size Protection
 -- =============================================================================
 
-local function isPdfDocument(doc)
-    return (doc and doc.file and string.match(string.lower(doc.file), "%.pdf$") ~= nil) or false
+local FIXED_LAYOUT_EXTS = {
+    pdf = true, djvu = true, cbz = true, cbr = true, cb7 = true, cbt = true,
+    xps = true, oxps = true, tif = true, tiff = true, png = true,
+    jpg = true, jpeg = true, bmp = true, webp = true,
+}
+
+local function isFixedLayoutDocument(doc)
+    if not doc then return false end
+    if type(doc.buildSyntheticPageMap) == "function" then
+        return false
+    end
+    if doc.info and doc.info.has_pages == true then
+        return true
+    end
+    if doc.is_pdf then
+        return true
+    end
+    if doc.file then
+        local ext = string.match(string.lower(doc.file), "%.([%w]+)$")
+        if ext and FIXED_LAYOUT_EXTS[ext] then
+            return true
+        end
+    end
+    return false
 end
 
 local function getActivePhysicalPages(doc_settings)
@@ -88,6 +148,238 @@ local function getActivePhysicalPages(doc_settings)
     return nil
 end
 
+-- =============================================================================
+-- Global Preferences (Universal across all devices & screen sizes)
+-- =============================================================================
+local function readGlobalSetting(key, default_val)
+    local gs = _G.G_reader_settings
+    if gs and type(gs.readSetting) == "function" then
+        local v = gs:readSetting(key)
+        if v ~= nil then return v end
+    end
+    return default_val
+end
+
+local function saveGlobalSetting(key, val)
+    local gs = _G.G_reader_settings
+    if gs and type(gs.saveSetting) == "function" then
+        gs:saveSetting(key, val)
+    end
+end
+
+local function isCalibrationEnabled()
+    return readGlobalSetting("yanllsama_pps_enable_calibration", false) == true
+end
+
+local function isFullLayoutLockEnabled()
+    return readGlobalSetting("yanllsama_pps_full_layout_lock", false) == true
+end
+
+local function isOverlapMarkerEnabled()
+    return readGlobalSetting("yanllsama_pps_overlap_marker", true) ~= false
+end
+
+local function isWizardEnabled()
+    return readGlobalSetting("yanllsama_pps_wizard_enabled", true) ~= false
+end
+
+local function getWizardMinScreens()
+    local v = tonumber(readGlobalSetting("yanllsama_pps_wizard_min_screens", 30))
+    if not v or v < 0 then return 0 end
+    return math.floor(v)
+end
+
+local function isCatalogEnabled()
+    return readGlobalSetting("yanllsama_pps_catalog_enabled", true) ~= false
+end
+
+local function isDailyGoalEnabled()
+    return readGlobalSetting("yanllsama_pps_daily_goal_enabled", false) == true
+end
+
+local function getDailyGoalPages()
+    local v = tonumber(readGlobalSetting("yanllsama_pps_daily_goal_pages", 30))
+    if not v or v < 1 then return 30 end
+    return math.floor(v)
+end
+
+local function getActivePageOffset(doc_settings)
+    if not doc_settings or not isCalibrationEnabled() then
+        return 0
+    end
+    return math.floor(tonumber(doc_settings:readSetting("yanllsama_page_offset")) or 0)
+end
+
+-- =============================================================================
+-- Shared Book Page Catalog (Device-independent memory of physical page counts)
+-- =============================================================================
+local CATALOG_PATH = DataStorage:getSettingsDir() .. "/physical_page_sync_catalog.lua"
+
+local function normalizeCatalogText(s)
+    if type(s) ~= "string" then return "" end
+    local lowered = string.lower(s)
+    lowered = string.gsub(lowered, "%s+", " ")
+    lowered = string.gsub(lowered, "^%s+", "")
+    lowered = string.gsub(lowered, "%s+$", "")
+    return lowered
+end
+
+local function getCatalogKey(ui)
+    if not ui then return nil end
+    local props = ui.doc_props
+    local title = props and (props.display_title or props.title)
+    local authors = props and props.authors
+    local nt = normalizeCatalogText(title)
+    local na = normalizeCatalogText(authors)
+    if nt ~= "" then
+        return nt .. "||" .. na
+    end
+    local doc_file = ui.document and ui.document.file
+    if type(doc_file) == "string" and doc_file ~= "" then
+        local basename = string.match(doc_file, "([^/\\]+)$") or doc_file
+        return "file||" .. normalizeCatalogText(basename)
+    end
+    return nil
+end
+
+local function openCatalog()
+    local ok_ls, LuaSettings = pcall(require, "luasettings")
+    if not ok_ls or not LuaSettings or type(LuaSettings.open) ~= "function" then
+        return nil
+    end
+    local ok_open, cat = pcall(LuaSettings.open, LuaSettings, CATALOG_PATH)
+    if ok_open and cat then
+        return cat
+    end
+    return nil
+end
+
+local function lookupBookInCatalog(ui)
+    if not isCatalogEnabled() then return nil end
+    local key = getCatalogKey(ui)
+    if not key then return nil end
+    local cat = openCatalog()
+    if not cat then return nil end
+    local books = cat:readSetting("books")
+    if type(books) == "table" and type(books[key]) == "table" then
+        local p = tonumber(books[key].pages)
+        if p and p > 0 then
+            return math.floor(p)
+        end
+    end
+    return nil
+end
+
+local function saveBookToCatalog(ui, physical_pages)
+    if not isCatalogEnabled() then return end
+    local p = tonumber(physical_pages)
+    if not p or p <= 0 then return end
+    local key = getCatalogKey(ui)
+    if not key then return end
+    local cat = openCatalog()
+    if not cat then return end
+    local books = cat:readSetting("books")
+    if type(books) ~= "table" then books = {} end
+    books[key] = {
+        pages = math.floor(p),
+        title = ui.doc_props and (ui.doc_props.display_title or ui.doc_props.title) or "",
+        authors = ui.doc_props and ui.doc_props.authors or "",
+        updated = os.time(),
+    }
+    cat:saveSetting("books", books)
+    pcall(function() cat:flush() end)
+end
+
+-- =============================================================================
+-- Publisher Embedded PageMap & Calibre/EPUB Metadata Page Count Detection
+-- =============================================================================
+local function getEmbeddedPageMapCount(ui)
+    if not ui or not ui.document then return nil end
+    local pm = (ui.view and ui.view.pagemap) or ui.pagemap
+    local has_embedded = (pm and pm.has_pagemap_document_provided)
+        or (type(ui.document.hasPageMapDocumentProvided) == "function" and ui.document:hasPageMapDocumentProvided())
+    if not has_embedded then
+        return nil
+    end
+    local pmap = nil
+    if type(ui.document.getPageMap) == "function" then
+        pcall(function() pmap = ui.document:getPageMap() end)
+    end
+    if type(pmap) ~= "table" or #pmap == 0 then
+        return nil
+    end
+    local max_num = 0
+    for i = #pmap, 1, -1 do
+        local lbl = pmap[i] and pmap[i].label
+        local n = tonumber(lbl and lbl:match("%d+"))
+        if n and n > max_num then
+            max_num = n
+            break
+        end
+    end
+    local count = (max_num > 0) and max_num or #pmap
+    if count >= 2 then
+        return count
+    end
+    return nil
+end
+
+local function detectMetadataPageCount(ui)
+    if not ui then return nil end
+    local function validPageNum(v)
+        local n = tonumber(v)
+        if n and n >= 10 and n <= 15000 then
+            return math.floor(n)
+        end
+        return nil
+    end
+    -- 1. Check doc_props fields (Calibre/KOReader metadata)
+    local props = ui.doc_props
+    if type(props) == "table" then
+        local direct = validPageNum(props.pages) or validPageNum(props.page_count) or validPageNum(props.custom_pages)
+        if direct then return direct end
+        for _, field in ipairs({ props.keywords, props.description }) do
+            if type(field) == "string" and field ~= "" then
+                local m = string.match(field, "[Pp]ages?%s*[:=]%s*(%d+)")
+                    or string.match(field, "\"#pages\"[^}]-#value#\"%s*:%s*(%d+)")
+                local parsed = validPageNum(m)
+                if parsed then return parsed end
+            end
+        end
+    end
+    -- 2. Check doc_settings for any saved Calibre/metadata page hint
+    if ui.doc_settings and type(ui.doc_settings.readSetting) == "function" then
+        local ds_pages = validPageNum(ui.doc_settings:readSetting("calibre_pages"))
+            or validPageNum(ui.doc_settings:readSetting("metadata_pages"))
+        if ds_pages then return ds_pages end
+    end
+    -- 3. Check document getProps if available
+    if ui.document and type(ui.document.getProps) == "function" then
+        local ok_p, dprops = pcall(function() return ui.document:getProps() end)
+        if ok_p and type(dprops) == "table" then
+            local dp = validPageNum(dprops.pages) or validPageNum(dprops.page_count)
+            if dp then return dp end
+        end
+    end
+    return nil
+end
+
+local function getEffectiveMaxSec(stats)
+    local base_max = (stats and stats.settings and tonumber(stats.settings.max_sec)) or 120
+    if not stats or not stats.ui or not stats.ui.doc_settings then
+        return base_max
+    end
+    local phys = getActivePhysicalPages(stats.ui.doc_settings)
+    if not phys or isFixedLayoutDocument(stats.document) then
+        return base_max
+    end
+    local ratio = tonumber(stats.ui.doc_settings:readSetting("yanllsama_screen_ratio")) or 1.0
+    if ratio > 1.0 then
+        return math.ceil(base_max * math.min(ratio, 4.0))
+    end
+    return base_max
+end
+
 local function creToPhysRatio(cre_pageno, ratio, max_phys)
     if type(cre_pageno) ~= "number" then return 1 end
     ratio = (ratio and ratio > 0) and ratio or 1.0
@@ -98,12 +390,23 @@ local function creToPhysRatio(cre_pageno, ratio, max_phys)
     return math.max(1, math.min(max_phys, math.ceil(cre_pageno / ratio)))
 end
 
-local function getPagemapPhysicalPage(pagemap, max_phys)
+local function getPagemapPhysicalPage(pagemap, max_phys, doc_settings, raw_only)
     if not pagemap or not pagemap.has_pagemap or not pagemap.use_page_labels then
         return nil
     end
-    local lbl, idx = pagemap:getCurrentPageLabel(true)
+    local lbl, idx
+    if pagemap._yanllsama_orig_getCurrentPageLabel then
+        lbl, idx = pagemap:_yanllsama_orig_getCurrentPageLabel(true)
+    else
+        lbl, idx = pagemap:getCurrentPageLabel(true)
+    end
     local phys = (lbl and tonumber(lbl)) or idx
+    if phys and not raw_only then
+        local offset = getActivePageOffset(doc_settings or (pagemap.ui and pagemap.ui.doc_settings))
+        if offset ~= 0 then
+            phys = phys + offset
+        end
+    end
     if phys and max_phys and max_phys > 0 then
         phys = math.max(1, math.min(max_phys, phys))
     end
@@ -166,7 +469,19 @@ local function showFontLockedNotification()
     if (now - last_font_lock_notify_time) >= 2 then
         last_font_lock_notify_time = now
         UIManager:show(InfoMessage:new{
-            text = _("🔒 Font size locked! (Physical page sync active)\nUnlock Font Size to change."),
+            text = L("🔒 Font size locked! (Physical page sync active)\nUnlock Font Size to change."),
+            width = getComfortDialogWidth(),
+            timeout = 3,
+        })
+    end
+end
+
+local function showLayoutLockedNotification()
+    local now = os.time()
+    if (now - last_font_lock_notify_time) >= 2 then
+        last_font_lock_notify_time = now
+        UIManager:show(InfoMessage:new{
+            text = L("🔒 Page layout is locked! (Full Layout Lock active)\nUnlock Font Size or disable Full Layout Lock to change."),
             width = getComfortDialogWidth(),
             timeout = 3,
         })
@@ -187,6 +502,10 @@ local function isFontLocked(ui)
     return false
 end
 
+local function isFullLayoutLocked(ui)
+    return isFullLayoutLockEnabled() and isFontLocked(ui)
+end
+
 local function runFullLayoutRefreshAndThen(ui, work_fn, wait_text, after_close_fn)
     if not ui or not ui.document then
         if type(work_fn) == "function" then work_fn() end
@@ -196,7 +515,7 @@ local function runFullLayoutRefreshAndThen(ui, work_fn, wait_text, after_close_f
 
     ui._yanllsama_recalc_in_progress = true
     local wait_msg = InfoMessage:new{
-        text = wait_text or _("Updating font size for physical page count. Please wait..."),
+        text = wait_text or L("Updating font size for physical page count. Please wait..."),
         width = getComfortDialogWidth(),
         dismissable = false,
         modal = true,
@@ -263,13 +582,13 @@ local function performDynamicRatioRecalc(ui, reason)
         UIManager:unschedule(ui._yanllsama_dynamic_recalc_task)
         ui._yanllsama_dynamic_recalc_task = nil
     end
-    if isPdfDocument(ui.document) then return end
+    if isFixedLayoutDocument(ui.document) then return end
     local phys_pages = getActivePhysicalPages(ui.doc_settings)
     if not phys_pages or phys_pages <= 0 then return end
 
-    local wait_text = (effective_reason == "orientation")
-        and _("Updating screen layout for physical page count. Please wait...")
-        or _("Updating font size for physical page count. Please wait...")
+    local wait_text = (effective_reason == "orientation" or effective_reason == "layout")
+        and L("Updating screen layout for physical page count. Please wait...")
+        or L("Updating font size for physical page count. Please wait...")
 
     -- Flush accumulated reading time on the current physical page before layout changes
     pcall(function()
@@ -295,7 +614,7 @@ local function performDynamicRatioRecalc(ui, reason)
         if calculated_ratio then
             UIManager:show(InfoMessage:new{
                 text = string.format(
-                    _("Physical page ratio updated: %.2f screens/page"),
+                    L("Physical page ratio updated: %.2f screens/page"),
                     calculated_ratio
                 ),
                 width = getComfortDialogWidth(),
@@ -307,7 +626,7 @@ end
 
 local function scheduleDynamicRatioRecalc(ui, reason)
     if not ui or not ui.doc_settings then return end
-    if isPdfDocument(ui.document) then return end
+    if isFixedLayoutDocument(ui.document) then return end
     if ui._yanllsama_wizard_waiting_font then
         ui._yanllsama_font_changed_pending = true
         return
@@ -316,7 +635,7 @@ local function scheduleDynamicRatioRecalc(ui, reason)
     if not phys_pages or phys_pages <= 0 then return end
 
     ui._yanllsama_font_changed_pending = true
-    if reason == "orientation" or not ui._yanllsama_recalc_reason then
+    if reason == "orientation" or reason == "layout" or not ui._yanllsama_recalc_reason then
         ui._yanllsama_recalc_reason = reason or "font"
     end
     -- If bottom config dialog is open, wait until user closes it so every tap doesn't stall
@@ -353,16 +672,16 @@ local function installBottomMenuTab()
             {
                 name = "yanllsama_pps_header",
                 item_align_center = 1.0,
-                item_text = { _("Physical Page Sync Settings") },
+                item_text = { L("Physical Page Sync Settings") },
                 item_font_size = 20,
                 height = 24,
             },
             {
                 name = "yanllsama_pps_active",
                 name_text_func = function()
-                    return _("Active")
+                    return L("Active")
                 end,
-                toggle = { _("Off"), _("On") },
+                toggle = { L("Off"), L("On") },
                 values = { 0, 1 },
                 args = { false, true },
                 current_func = function()
@@ -377,9 +696,9 @@ local function installBottomMenuTab()
             {
                 name = "yanllsama_pps_font_lock",
                 name_text_func = function()
-                    return _("Lock Font Size")
+                    return L("Lock Font Size")
                 end,
-                toggle = { _("Off"), _("On") },
+                toggle = { L("Off"), L("On") },
                 values = { 0, 1 },
                 args = { false, true },
                 current_func = function()
@@ -388,7 +707,7 @@ local function installBottomMenuTab()
                 end,
                 enabled_func = function()
                     local ui = getCurrentReaderUI()
-                    if not ui or not ui.doc_settings or isPdfDocument(ui.document) then return false end
+                    if not ui or not ui.doc_settings or isFixedLayoutDocument(ui.document) then return false end
                     return ui.doc_settings:readSetting("yanllsama_sync_enabled") ~= false
                 end,
                 event = "YanllsamaSetFontLock",
@@ -399,28 +718,62 @@ local function installBottomMenuTab()
                     local ui = getCurrentReaderUI()
                     local phys = ui and ui.doc_settings and tonumber(ui.doc_settings:readSetting("yanllsama_physical_pages"))
                     if phys and phys > 0 then
-                        return string.format(_("Enter Page Count (%d)"), phys)
+                        return string.format(L("Enter Page Count (%d)"), phys)
                     end
-                    return _("Enter Page Count")
+                    return L("Enter Page Count")
                 end,
-                toggle = { _("Enter") },
+                toggle = { L("Enter") },
                 alternate = false,
                 values = {},
                 args = { true },
                 current_func = function() return nil end,
                 enabled_func = function()
                     local ui = getCurrentReaderUI()
-                    if not ui or not ui.doc_settings or isPdfDocument(ui.document) then return false end
+                    if not ui or not ui.doc_settings or isFixedLayoutDocument(ui.document) then return false end
                     return ui.doc_settings:readSetting("yanllsama_sync_enabled") ~= false
                 end,
                 event = "YanllsamaPromptEnterPages",
             },
             {
+                name = "yanllsama_pps_goto_page",
+                name_text_func = function()
+                    return L("Go to Physical Page")
+                end,
+                toggle = { L("Go") },
+                alternate = false,
+                values = {},
+                args = { true },
+                current_func = function() return nil end,
+                enabled_func = function()
+                    local ui = getCurrentReaderUI()
+                    if not ui or not ui.doc_settings or isFixedLayoutDocument(ui.document) then return false end
+                    return getActivePhysicalPages(ui.doc_settings) ~= nil
+                end,
+                event = "YanllsamaPpsGotoPage",
+            },
+            {
+                name = "yanllsama_pps_status_summary",
+                name_text_func = function()
+                    return L("Status Summary")
+                end,
+                toggle = { L("Show") },
+                alternate = false,
+                values = {},
+                args = { true },
+                current_func = function() return nil end,
+                enabled_func = function()
+                    local ui = getCurrentReaderUI()
+                    if not ui or not ui.doc_settings or isFixedLayoutDocument(ui.document) then return false end
+                    return true
+                end,
+                event = "YanllsamaPpsStatusSummary",
+            },
+            {
                 name = "yanllsama_pps_reset",
                 name_text_func = function()
-                    return _("Reset Settings")
+                    return L("Reset Settings")
                 end,
-                toggle = { _("Reset") },
+                toggle = { L("Reset") },
                 alternate = false,
                 values = {},
                 args = { true },
@@ -444,25 +797,45 @@ end
 
 local function installConfigCloseHook()
     local ok_cfg, ReaderConfig = pcall(require, "apps/reader/modules/readerconfig")
-    if not ok_cfg or not ReaderConfig or ReaderConfig._yanllsama_orig_onCloseCallback then
+    if not ok_cfg or not ReaderConfig then
         return
     end
-    ReaderConfig._yanllsama_orig_onCloseCallback = ReaderConfig.onCloseCallback
-    ReaderConfig.onCloseCallback = function(self_cfg)
-        ReaderConfig._yanllsama_orig_onCloseCallback(self_cfg)
-        local ui = self_cfg.ui
-        if not ui then return end
+    if not ReaderConfig._yanllsama_orig_onShowConfigMenu and type(ReaderConfig.onShowConfigMenu) == "function" then
+        ReaderConfig._yanllsama_orig_onShowConfigMenu = ReaderConfig.onShowConfigMenu
+        ReaderConfig.onShowConfigMenu = function(self_cfg, ...)
+            local ui = self_cfg.ui
+            if ui and ui.document and type(ui.document.getPageCount) == "function" then
+                ui._yanllsama_screens_before_config = ui.document:getPageCount()
+            end
+            return ReaderConfig._yanllsama_orig_onShowConfigMenu(self_cfg, ...)
+        end
+    end
+    if not ReaderConfig._yanllsama_orig_onCloseCallback then
+        ReaderConfig._yanllsama_orig_onCloseCallback = ReaderConfig.onCloseCallback
+        ReaderConfig.onCloseCallback = function(self_cfg)
+            ReaderConfig._yanllsama_orig_onCloseCallback(self_cfg)
+            local ui = self_cfg.ui
+            if not ui then return end
 
-        if ui._yanllsama_wizard_waiting_font then
-            ui._yanllsama_wizard_waiting_font = nil
-            ui._yanllsama_font_changed_pending = nil
-            runFullLayoutRefreshAndThen(ui, nil, nil, function()
-                if ui.statistics and type(ui.statistics.promptEnterPhysicalPages) == "function" then
-                    ui.statistics:promptEnterPhysicalPages(true)
-                end
-            end)
-        elseif ui._yanllsama_font_changed_pending then
-            performDynamicRatioRecalc(ui)
+            local before_screens = ui._yanllsama_screens_before_config
+            ui._yanllsama_screens_before_config = nil
+            local cur_screens = ui.document and type(ui.document.getPageCount) == "function" and ui.document:getPageCount() or nil
+
+            if ui._yanllsama_wizard_waiting_font then
+                ui._yanllsama_wizard_waiting_font = nil
+                ui._yanllsama_font_changed_pending = nil
+                runFullLayoutRefreshAndThen(ui, nil, nil, function()
+                    if ui.statistics and type(ui.statistics.promptEnterPhysicalPages) == "function" then
+                        ui.statistics:promptEnterPhysicalPages(true)
+                    end
+                end)
+            elseif ui._yanllsama_font_changed_pending then
+                performDynamicRatioRecalc(ui)
+            elseif before_screens and cur_screens and before_screens ~= cur_screens
+                and getActivePhysicalPages(ui.doc_settings) and not isFixedLayoutDocument(ui.document) then
+                -- Safety net: any bottom-menu change (margins, line spacing, style, columns) that altered page count
+                performDynamicRatioRecalc(ui, "layout")
+            end
         end
     end
 end
@@ -537,9 +910,122 @@ local function installFontProtection(statistics_instance)
             ui.font.onIncreaseFontSize = ReaderFont.onIncreaseFontSize
             ui.font.onDecreaseFontSize = ReaderFont.onDecreaseFontSize
         end
+
+        -- 1b. Hook layout-affecting ReaderFont methods (Line Spacing, Font Face, Weight, Word Spacing/Expansion, CJK)
+        local font_layout_methods = {
+            { name = "onSetLineSpace", lockable = true },
+            { name = "onSetFont", lockable = true },
+            { name = "onSetFontBaseWeight", lockable = false },
+            { name = "onSetWordSpacing", lockable = true },
+            { name = "onSetWordExpansion", lockable = true },
+            { name = "onSetCJKWidthScaling", lockable = false },
+        }
+        for _, spec in ipairs(font_layout_methods) do
+            local mname = spec.name
+            local orig_key = "_yanllsama_orig_" .. mname
+            if type(ReaderFont[mname]) == "function" and not ReaderFont[orig_key] then
+                ReaderFont[orig_key] = ReaderFont[mname]
+                ReaderFont[mname] = function(self_font, ...)
+                    local font_ui = self_font.ui or (self_font.view and self_font.view.ui)
+                    if spec.lockable and isFullLayoutLocked(font_ui) then
+                        if font_ui and font_ui.config and font_ui.config.config_dialog then
+                            pcall(function() font_ui.config.config_dialog:update() end)
+                        end
+                        showLayoutLockedNotification()
+                        return true
+                    end
+                    local res = ReaderFont[orig_key](self_font, ...)
+                    if font_ui and font_ui._yanllsama_ready then
+                        scheduleDynamicRatioRecalc(font_ui, "layout")
+                    end
+                    return res
+                end
+            end
+            if ui and ui.font and ReaderFont[orig_key] then
+                ui.font[mname] = ReaderFont[mname]
+            end
+        end
     end
 
-    -- 2. Hook ReaderCoptListener (prevents ConfigDialog ConfigChange event from altering document.configurable.font_size)
+    -- 2. Hook ReaderTypeset (Margins: L/R, Top, Bottom, Sync T/B, Render DPI, Block Rendering Mode, Stylesheet)
+    local ok_ts, ReaderTypeset = pcall(require, "apps/reader/modules/readertypeset")
+    if ok_ts and ReaderTypeset then
+        local typeset_methods = {
+            { name = "onSetPageHorizMargins", lockable = true },
+            { name = "onSetPageTopMargin", lockable = true },
+            { name = "onSetPageBottomMargin", lockable = true },
+            { name = "onSetPageTopAndBottomMargin", lockable = true },
+            { name = "onSyncPageTopBottomMargins", lockable = true },
+            { name = "onSetRenderDPI", lockable = false },
+            { name = "onSetBlockRenderingMode", lockable = false },
+            { name = "setStyleSheet", lockable = false },
+        }
+        for _, spec in ipairs(typeset_methods) do
+            local mname = spec.name
+            local orig_key = "_yanllsama_orig_" .. mname
+            if type(ReaderTypeset[mname]) == "function" and not ReaderTypeset[orig_key] then
+                ReaderTypeset[orig_key] = ReaderTypeset[mname]
+                ReaderTypeset[mname] = function(self_ts, ...)
+                    local ts_ui = self_ts.ui or (self_ts.view and self_ts.view.ui)
+                    if spec.lockable and isFullLayoutLocked(ts_ui) then
+                        if ts_ui and ts_ui.config and ts_ui.config.config_dialog then
+                            pcall(function() ts_ui.config.config_dialog:update() end)
+                        end
+                        showLayoutLockedNotification()
+                        return true
+                    end
+                    local res = ReaderTypeset[orig_key](self_ts, ...)
+                    if ts_ui and ts_ui._yanllsama_ready then
+                        scheduleDynamicRatioRecalc(ts_ui, "layout")
+                    end
+                    return res
+                end
+            end
+            if ui and ui.typeset and ReaderTypeset[orig_key] then
+                ui.typeset[mname] = ReaderTypeset[mname]
+            end
+        end
+    end
+
+    -- 3. Hook ReaderRolling (Two Columns / visible_pages)
+    local ok_rol, ReaderRolling = pcall(require, "apps/reader/modules/readerrolling")
+    if ok_rol and ReaderRolling then
+        if type(ReaderRolling.onSetVisiblePages) == "function" and not ReaderRolling._yanllsama_orig_onSetVisiblePages then
+            ReaderRolling._yanllsama_orig_onSetVisiblePages = ReaderRolling.onSetVisiblePages
+            ReaderRolling.onSetVisiblePages = function(self_rol, ...)
+                local rol_ui = self_rol.ui or (self_rol.view and self_rol.view.ui)
+                if isFullLayoutLocked(rol_ui) then
+                    showLayoutLockedNotification()
+                    return true
+                end
+                local res = ReaderRolling._yanllsama_orig_onSetVisiblePages(self_rol, ...)
+                if rol_ui and rol_ui._yanllsama_ready then
+                    scheduleDynamicRatioRecalc(rol_ui, "layout")
+                end
+                return res
+            end
+        end
+        if ui and ui.rolling and ReaderRolling._yanllsama_orig_onSetVisiblePages then
+            ui.rolling.onSetVisiblePages = ReaderRolling.onSetVisiblePages
+        end
+    end
+
+    -- 4. Hook ReaderCoptListener (prevents ConfigDialog ConfigChange event from altering document.configurable.font_size
+    --    and triggers dynamic ratio recalculation when layout-affecting options change)
+    local LAYOUT_AFFECTING_OPTIONS = {
+        font_size = true,
+        line_spacing = true,
+        h_page_margins = true,
+        t_page_margin = true,
+        b_page_margin = true,
+        font_face = true,
+        visible_pages = true,
+        font_base_weight = true,
+        word_spacing = true,
+        word_expansion = true,
+        render_dpi = true,
+        view_mode = true,
+    }
     local ok_copt, ReaderCoptListener = pcall(require, "apps/reader/modules/readercoptlistener")
     if ok_copt and ReaderCoptListener then
         if not ReaderCoptListener._yanllsama_orig_onConfigChange then
@@ -551,12 +1037,23 @@ local function installFontProtection(statistics_instance)
                     if locked_size and self_copt.document and self_copt.document.configurable then
                         self_copt.document.configurable.font_size = locked_size
                     end
+                    if copt_ui and copt_ui.config and copt_ui.config.config_dialog then
+                        pcall(function() copt_ui.config.config_dialog:update() end)
+                    end
                     showFontLockedNotification()
+                    return true
+                elseif LAYOUT_AFFECTING_OPTIONS[option_name] and option_name ~= "font_size" and isFullLayoutLocked(copt_ui) then
+                    if copt_ui and copt_ui.config and copt_ui.config.config_dialog then
+                        pcall(function() copt_ui.config.config_dialog:update() end)
+                    end
+                    showLayoutLockedNotification()
                     return true
                 end
                 local res = ReaderCoptListener._yanllsama_orig_onConfigChange(self_copt, option_name, option_value)
                 if option_name == "font_size" then
                     scheduleDynamicRatioRecalc(copt_ui, "font")
+                elseif LAYOUT_AFFECTING_OPTIONS[option_name] then
+                    scheduleDynamicRatioRecalc(copt_ui, "layout")
                 end
                 return res
             end
@@ -614,13 +1111,19 @@ local function getBookMapPageConverters(ui, physical_pages)
         end
         if pmap_valid then
             if pmap[phys_p] and pmap[phys_p].page then
-                return pmap[phys_p].page
+                local direct_lbl = tonumber(pmap[phys_p].label and pmap[phys_p].label:match("%d+"))
+                if direct_lbl == phys_p then
+                    return pmap[phys_p].page
+                end
             end
             for i = 1, #pmap do
                 local lbl = tonumber(pmap[i].label and pmap[i].label:match("%d+"))
                 if lbl == phys_p then
                     return pmap[i].page
                 end
+            end
+            if pmap[phys_p] and pmap[phys_p].page then
+                return pmap[phys_p].page
             end
         end
         local ratio = native_count / physical_pages
@@ -770,7 +1273,9 @@ local function installBookMapHooks()
                 if (self_bm.overview_mode and G_reader_settings and G_reader_settings:isFalse("book_map_overview_tap_to_page_browser"))
                     or (not self_bm.overview_mode and G_reader_settings and G_reader_settings:isFalse("book_map_tap_to_page_browser")) then
                     self_bm:onClose(true)
-                    self_bm.ui.link:addCurrentLocationToStack()
+                    if self_bm.ui.link then
+                        self_bm.ui.link:addCurrentLocationToStack()
+                    end
                     self_bm.ui:handleEvent(Event:new("GotoPage", cre_page))
                     return true
                 end
@@ -832,7 +1337,9 @@ local function installBookMapHooks()
                 end
                 if go_direct then
                     self_bm:onClose(true)
-                    self_bm.ui.link:addCurrentLocationToStack()
+                    if self_bm.ui.link then
+                        self_bm.ui.link:addCurrentLocationToStack()
+                    end
                     self_bm.ui:handleEvent(Event:new("GotoPage", cre_page))
                 else
                     local PageBrowserWidget = require("ui/widget/pagebrowserwidget")
@@ -854,15 +1361,78 @@ local function installPageMapHooks()
     if _pagemap_hooks_installed then return end
     _pagemap_hooks_installed = true
     local ok_pm, ReaderPageMap = pcall(require, "apps/reader/modules/readerpagemap")
-    if ok_pm and ReaderPageMap and not ReaderPageMap._yanllsama_orig_getLastPageLabel then
-        ReaderPageMap._yanllsama_orig_getLastPageLabel = ReaderPageMap.getLastPageLabel
-        ReaderPageMap.getLastPageLabel = function(self_pm, clean_label)
-            local phys = self_pm.ui and getActivePhysicalPages(self_pm.ui.doc_settings)
-            if phys and self_pm:wantsPageLabels() then
-                return tostring(phys)
+    if ok_pm and ReaderPageMap then
+        if not ReaderPageMap._yanllsama_orig_getLastPageLabel then
+            ReaderPageMap._yanllsama_orig_getLastPageLabel = ReaderPageMap.getLastPageLabel
+            ReaderPageMap.getLastPageLabel = function(self_pm, clean_label)
+                local phys = self_pm.ui and getActivePhysicalPages(self_pm.ui.doc_settings)
+                if phys and self_pm:wantsPageLabels() then
+                    return tostring(phys)
+                end
+                return ReaderPageMap._yanllsama_orig_getLastPageLabel(self_pm, clean_label)
             end
-            return ReaderPageMap._yanllsama_orig_getLastPageLabel(self_pm, clean_label)
         end
+        if not ReaderPageMap._yanllsama_orig_getCurrentPageLabel and type(ReaderPageMap.getCurrentPageLabel) == "function" then
+            ReaderPageMap._yanllsama_orig_getCurrentPageLabel = ReaderPageMap.getCurrentPageLabel
+            ReaderPageMap.getCurrentPageLabel = function(self_pm, clean_label)
+                local lbl, idx, total = ReaderPageMap._yanllsama_orig_getCurrentPageLabel(self_pm, clean_label)
+                local doc_settings = self_pm.ui and self_pm.ui.doc_settings
+                local phys = getActivePhysicalPages(doc_settings)
+                if phys and self_pm:wantsPageLabels() then
+                    local offset = getActivePageOffset(doc_settings)
+                    if offset ~= 0 then
+                        local num = (lbl and tonumber(lbl)) or idx
+                        if num then
+                            local adj = math.max(1, math.min(phys, num + offset))
+                            return tostring(adj), adj, phys
+                        end
+                    end
+                end
+                return lbl, idx, total
+            end
+        end
+    end
+end
+
+local _dispatcher_actions_installed = false
+local function installDispatcherActions()
+    if _dispatcher_actions_installed then return end
+    local ok_disp, Dispatcher = pcall(require, "dispatcher")
+    if not ok_disp or not Dispatcher or type(Dispatcher.registerAction) ~= "function" then
+        return
+    end
+    _dispatcher_actions_installed = true
+    local actions = {
+        {
+            id = "yanllsama_pps_enter_pages",
+            event = "YanllsamaPromptEnterPages",
+            title = L("Physical Page Sync: Enter Page Count"),
+        },
+        {
+            id = "yanllsama_pps_toggle_font_lock",
+            event = "YanllsamaPpsToggleFontLock",
+            title = L("Physical Page Sync: Toggle Font Lock"),
+        },
+        {
+            id = "yanllsama_pps_goto_page",
+            event = "YanllsamaPpsGotoPage",
+            title = L("Physical Page Sync: Go to Physical Page"),
+        },
+        {
+            id = "yanllsama_pps_status_summary",
+            event = "YanllsamaPpsStatusSummary",
+            title = L("Physical Page Sync: Status Summary"),
+        },
+    }
+    for _, act in ipairs(actions) do
+        pcall(function()
+            Dispatcher:registerAction(act.id, {
+                category = "none",
+                event = act.event,
+                title = act.title,
+                reader = true,
+            })
+        end)
     end
 end
 
@@ -967,7 +1537,13 @@ function ReaderStatistics:applyPerfectSync(physical_pages, force_recalc, preserv
         end
     end
 
-    if cache_hit_cpp then
+    local use_embedded = doc_settings:readSetting("yanllsama_use_embedded_pagemap") == true
+        and pagemap and pagemap.has_pagemap_document_provided
+
+    if use_embedded then
+        -- Preserve publisher's real embedded page-list without overwriting with synthetic map
+        cpp = saved_cpp or 1500
+    elseif cache_hit_cpp then
         -- Load instantly without binary search on book open (reduces wait time to 0s)
         cpp = cache_hit_cpp
         local already_built = document and document.hasPageMap and document:hasPageMap()
@@ -1028,14 +1604,24 @@ function ReaderStatistics:applyPerfectSync(physical_pages, force_recalc, preserv
     end
 
     -- Save to KOReader settings + dedicated cache keys so _postInit never invalidates 0s open
-    doc_settings:saveSetting("pagemap_chars_per_synthetic_page", cpp)
-    doc_settings:saveSetting("yanllsama_cached_cpp", cpp)
-    doc_settings:saveSetting("yanllsama_cached_phys", physical_pages)
+    if not use_embedded then
+        doc_settings:saveSetting("pagemap_chars_per_synthetic_page", cpp)
+        doc_settings:saveSetting("yanllsama_cached_cpp", cpp)
+        doc_settings:saveSetting("yanllsama_cached_phys", physical_pages)
+    else
+        doc_settings:delSetting("pagemap_chars_per_synthetic_page")
+        doc_settings:delSetting("yanllsama_cached_cpp")
+        doc_settings:delSetting("yanllsama_cached_phys")
+    end
     doc_settings:saveSetting("pagemap_use_page_labels", true)
-    doc_settings:saveSetting("show_page_overlap_marker", true)
+    doc_settings:saveSetting("show_page_overlap_marker", isOverlapMarkerEnabled())
 
     if pagemap then
-        pagemap.chars_per_synthetic_page = cpp
+        if not use_embedded then
+            pagemap.chars_per_synthetic_page = cpp
+        else
+            pagemap.chars_per_synthetic_page = nil
+        end
         pagemap.use_page_labels = true
         pagemap.page_labels_cache = nil
         if not pagemap.has_pagemap then
@@ -1050,10 +1636,18 @@ function ReaderStatistics:applyPerfectSync(physical_pages, force_recalc, preserv
 
     doc_settings:saveSetting("pagemap_doc_pages", physical_pages)
     if self.data then self.data.pages = physical_pages end
+    updateBookPagesInDB(self, physical_pages)
 
     local total_screens = document and document:getPageCount() or physical_pages
     local calculated_ratio = math.floor((total_screens / physical_pages) * 100 + 0.5) / 100
     doc_settings:saveSetting("yanllsama_screen_ratio", calculated_ratio)
+    local sw, sh = getScreenDimensions()
+    if sw and sh then
+        doc_settings:saveSetting("yanllsama_synced_screen_w", sw)
+        doc_settings:saveSetting("yanllsama_synced_screen_h", sh)
+    end
+    doc_settings:saveSetting("yanllsama_synced_total_screens", total_screens)
+    saveBookToCatalog(self.ui, physical_pages)
     -- Automatically lock font size after sync unless caller explicitly preserves unlocked state
     local existing_lock = doc_settings:readSetting("yanllsama_font_locked")
     if not preserve_lock_state or existing_lock == nil then
@@ -1087,9 +1681,9 @@ function ReaderStatistics:applyPerfectSync(physical_pages, force_recalc, preserv
 end
 
 function ReaderStatistics:setPhysicalSyncActive(new_state)
-    if isPdfDocument(self.document) then
+    if isFixedLayoutDocument(self.document) then
         UIManager:show(InfoMessage:new{
-            text = _("Physical Page Sync is only for reflowable books (EPUB, etc.), not PDF."),
+            text = L("Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."),
             timeout = 3,
         })
         return
@@ -1128,13 +1722,7 @@ function ReaderStatistics:setPhysicalSyncActive(new_state)
 
         if self.data and self.document then
             self.data.pages = self.document:getPageCount()
-            if self.id_curr_book then
-                local conn = SQ3.open(getDbPath(self))
-                if conn then
-                    conn:exec(string.format("UPDATE book SET pages = %d WHERE id = %d;", self.data.pages, self.id_curr_book))
-                    conn:close()
-                end
-            end
+            updateBookPagesInDB(self, self.data.pages)
         end
 
         self._yanllsama_phys_label_prev = nil
@@ -1147,7 +1735,7 @@ function ReaderStatistics:setPhysicalSyncActive(new_state)
         if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
         UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
         UIManager:show(InfoMessage:new{
-            text = _("Module Disabled.\nReverted to original settings."),
+            text = L("Module Disabled.\nReverted to original settings."),
             timeout = 3,
         })
     else
@@ -1158,12 +1746,12 @@ function ReaderStatistics:setPhysicalSyncActive(new_state)
             if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
             UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
             UIManager:show(InfoMessage:new{
-                text = _("Module Enabled.\nPhysical page sync restored."),
+                text = L("Module Enabled.\nPhysical page sync restored."),
                 timeout = 3,
             })
         else
             UIManager:show(InfoMessage:new{
-                text = _("Module Enabled.\nEnter physical page count to sync."),
+                text = L("Module Enabled.\nEnter physical page count to sync."),
                 timeout = 3,
             })
         end
@@ -1171,9 +1759,9 @@ function ReaderStatistics:setPhysicalSyncActive(new_state)
 end
 
 function ReaderStatistics:setFontLockState(new_state)
-    if isPdfDocument(self.document) then
+    if isFixedLayoutDocument(self.document) then
         UIManager:show(InfoMessage:new{
-            text = _("Physical Page Sync is only for reflowable books (EPUB, etc.), not PDF."),
+            text = L("Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."),
             timeout = 3,
         })
         return
@@ -1192,12 +1780,12 @@ function ReaderStatistics:setFontLockState(new_state)
             self.ui.doc_settings:saveSetting("yanllsama_locked_font_size", cur_size)
         end
         UIManager:show(InfoMessage:new{
-            text = _("Font Size Locked!\nPhysical page layout protected against accidental changes."),
+            text = L("Font Size Locked!\nPhysical page layout protected against accidental changes."),
             timeout = 3,
         })
     else
         UIManager:show(InfoMessage:new{
-            text = _("Font Size Unlocked.\nYou can now change font size or enter a new page count."),
+            text = L("Font Size Unlocked.\nYou can now change font size or enter a new page count."),
             timeout = 3,
         })
     end
@@ -1207,9 +1795,9 @@ function ReaderStatistics:promptResetPhysicalSettings()
     local ConfirmBox = require("ui/widget/confirmbox")
 
     UIManager:show(ConfirmBox:new{
-        text = _("All physical page settings for this book will be cleared and KOReader defaults restored.\n\nAre you sure?"),
-        ok_text = _("Yes, Reset"),
-        cancel_text = _("Cancel"),
+        text = L("All physical page settings for this book will be cleared and KOReader defaults restored.\n\nAre you sure?"),
+        ok_text = L("Yes, Reset"),
+        cancel_text = L("Cancel"),
         ok_callback = function()
             self.ui.doc_settings:saveSetting("yanllsama_physical_pages", nil)
             self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", nil)
@@ -1219,6 +1807,11 @@ function ReaderStatistics:promptResetPhysicalSettings()
             self.ui.doc_settings:saveSetting("yanllsama_screen_ratio", 1)
             self.ui.doc_settings:delSetting("yanllsama_cached_cpp")
             self.ui.doc_settings:delSetting("yanllsama_cached_phys")
+            self.ui.doc_settings:delSetting("yanllsama_page_offset")
+            self.ui.doc_settings:delSetting("yanllsama_use_embedded_pagemap")
+            self.ui.doc_settings:delSetting("yanllsama_synced_screen_w")
+            self.ui.doc_settings:delSetting("yanllsama_synced_screen_h")
+            self.ui.doc_settings:delSetting("yanllsama_synced_total_screens")
 
             self.ui.doc_settings:saveSetting("pagemap_use_page_labels", false)
             self.ui.doc_settings:saveSetting("show_page_overlap_marker", false)
@@ -1240,13 +1833,7 @@ function ReaderStatistics:promptResetPhysicalSettings()
 
             if self.data and self.document then
                 self.data.pages = self.document:getPageCount()
-                if self.id_curr_book then
-                    local conn = SQ3.open(getDbPath(self))
-                    if conn then
-                        conn:exec(string.format("UPDATE book SET pages = %d WHERE id = %d;", self.data.pages, self.id_curr_book))
-                        conn:close()
-                    end
-                end
+                updateBookPagesInDB(self, self.data.pages)
             end
 
             self._yanllsama_phys_label_prev = nil
@@ -1260,9 +1847,125 @@ function ReaderStatistics:promptResetPhysicalSettings()
             UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
 
             UIManager:show(InfoMessage:new{
-                text = _("Everything reset!"),
+                text = L("Everything reset!"),
                 timeout = 3,
             })
+        end,
+    })
+end
+
+function ReaderStatistics:convertLegacyBookStats(old_total_pages, new_phys_pages)
+    if not self.id_curr_book or not old_total_pages or old_total_pages <= 0
+        or not new_phys_pages or new_phys_pages <= 0 then
+        return false, 0
+    end
+    self:insertDB()
+    local conn = SQ3.open(getDbPath(self))
+    if not conn then return false, 0 end
+
+    local converted_rows = 0
+    local ok_tx, tx_err = pcall(function()
+        conn:exec("BEGIN;")
+        local stmt_sel = conn:prepare("SELECT page, start_time, duration FROM page_stat_data WHERE id_book = ? ORDER BY start_time ASC, page ASC;")
+        local res, nb = stmt_sel:reset():bind(self.id_curr_book):resultset("i")
+        stmt_sel:close()
+
+        -- Aggregate mapped rows by (new_page, start_time) to avoid PK collisions with zero data loss
+        local merged_map = {}
+        local ordered_keys = {}
+        for i = 1, (nb or 0) do
+            local old_p = tonumber(res[1][i]) or 1
+            local ts = tonumber(res[2][i]) or os.time()
+            local dur = tonumber(res[3][i]) or 0
+            local new_p = math.max(1, math.min(new_phys_pages, math.floor((old_p * new_phys_pages / old_total_pages) + 0.5)))
+            local k = tostring(new_p) .. ":" .. tostring(ts)
+            if merged_map[k] then
+                merged_map[k].duration = merged_map[k].duration + dur
+            else
+                merged_map[k] = { page = new_p, ts = ts, duration = dur }
+                table.insert(ordered_keys, k)
+            end
+        end
+
+        local stmt_del = conn:prepare("DELETE FROM page_stat_data WHERE id_book = ?;")
+        stmt_del:reset():bind(self.id_curr_book):step()
+        stmt_del:close()
+
+        local stmt_ins = conn:prepare("INSERT OR REPLACE INTO page_stat_data VALUES(?, ?, ?, ?, ?);")
+        for _, k in ipairs(ordered_keys) do
+            local item = merged_map[k]
+            if item.duration > 0 then
+                stmt_ins:reset():bind(self.id_curr_book, item.page, item.ts, item.duration, new_phys_pages):step()
+                converted_rows = converted_rows + 1
+            end
+        end
+        stmt_ins:close()
+
+        local total_read_pages, total_read_time = conn:rowexec(string.format(STATISTICS_SQL_BOOK_TOTALS_QUERY, self.id_curr_book))
+        local clamped_rp = math.min(tonumber(total_read_pages) or 0, new_phys_pages)
+        local stmt_upd = conn:prepare("UPDATE book SET pages = ?, total_read_pages = ?, total_read_time = ? WHERE id = ?;")
+        stmt_upd:reset():bind(new_phys_pages, clamped_rp, tonumber(total_read_time) or 0, self.id_curr_book):step()
+        stmt_upd:close()
+        conn:exec("COMMIT;")
+    end)
+
+    if not ok_tx then
+        logger.warn("PhysicalPageSync: convertLegacyBookStats failed:", tx_err)
+        pcall(conn.exec, conn, "ROLLBACK;")
+        pcall(conn.close, conn)
+        return false, 0
+    end
+    pcall(conn.close, conn)
+
+    self.book_read_pages, self.book_read_time = self:getPageTimeTotalStats(self.id_curr_book)
+    if self.book_read_pages > 0 then
+        self.avg_time = self.book_read_time / self.book_read_pages
+    end
+    return true, converted_rows
+end
+
+function ReaderStatistics:maybePromptConvertLegacyStats(new_phys_pages, prev_total_pages)
+    if not self.id_curr_book or not new_phys_pages or new_phys_pages <= 0 then
+        return
+    end
+    local ok_q, distinct_pages, max_page, db_max_total = withDb(self, function(conn)
+        return conn:rowexec(string.format(
+            "SELECT count(DISTINCT page), max(page), max(total_pages) FROM page_stat_data WHERE id_book = %d;",
+            self.id_curr_book
+        ))
+    end)
+    if not ok_q then return end
+    distinct_pages = tonumber(distinct_pages) or 0
+    max_page = tonumber(max_page) or 0
+    db_max_total = tonumber(db_max_total) or 0
+
+    if distinct_pages <= 0 then return end
+    local old_total = (db_max_total > 0 and db_max_total)
+        or (prev_total_pages and prev_total_pages > 0 and prev_total_pages)
+        or (self.document and self.document.getPageCount and self.document:getPageCount())
+        or 0
+    if old_total <= 0 then return end
+    if old_total == new_phys_pages and max_page <= new_phys_pages then
+        return
+    end
+
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = string.format(
+            L("Found %d previously recorded pages for this book (from %d total pages).\n\nWould you like to proportionally convert old statistics to the new %d physical page layout?"),
+            distinct_pages, old_total, new_phys_pages
+        ),
+        ok_text = L("Yes, Convert"),
+        cancel_text = L("Keep As Is"),
+        ok_callback = function()
+            local ok_conv = self:convertLegacyBookStats(old_total, new_phys_pages)
+            if ok_conv then
+                UIManager:show(InfoMessage:new{
+                    text = L("Old statistics converted to physical page layout!"),
+                    width = getComfortDialogWidth(),
+                    timeout = 3,
+                })
+            end
         end,
     })
 end
@@ -1270,9 +1973,9 @@ end
 function ReaderStatistics:promptEnterPhysicalPages(bypass_lock_check)
     local SpinWidget = require("ui/widget/spinwidget")
 
-    if isPdfDocument(self.document) then
+    if isFixedLayoutDocument(self.document) then
         UIManager:show(InfoMessage:new{
-            text = _("Physical Page Sync is only for reflowable books (EPUB, etc.), not PDF."),
+            text = L("Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."),
             timeout = 3,
         })
         return
@@ -1280,7 +1983,7 @@ function ReaderStatistics:promptEnterPhysicalPages(bypass_lock_check)
 
     if self.ui.doc_settings:readSetting("yanllsama_sync_enabled") == false then
         UIManager:show(InfoMessage:new{
-            text = _("Please set the module to 'Active' first."),
+            text = L("Please set the module to 'Active' first."),
             timeout = 3,
         })
         return
@@ -1288,21 +1991,26 @@ function ReaderStatistics:promptEnterPhysicalPages(bypass_lock_check)
 
     if not bypass_lock_check and isFontLocked(self.ui) then
         UIManager:show(InfoMessage:new{
-            text = _("🔒 Font size is locked!\nUnlock 'Lock Font Size' first to enter or refresh page count."),
+            text = L("🔒 Font size is locked!\nUnlock 'Lock Font Size' first to enter or refresh page count."),
             timeout = 4,
         })
         return
     end
 
-    local default_val = self.ui.doc_settings:readSetting("yanllsama_physical_pages") or (self.data and self.data.pages) or 1
+    local prev_total = (self.data and self.data.pages) or (self.document and self.document.getPageCount and self.document:getPageCount())
+    local default_val = self.ui.doc_settings:readSetting("yanllsama_physical_pages")
+        or lookupBookInCatalog(self.ui)
+        or detectMetadataPageCount(self.ui)
+        or (self.data and self.data.pages) or 1
     UIManager:show(SpinWidget:new{
         value = default_val, value_min = 1, value_max = 15000,
         ok_always_enabled = true,
-        ok_text = _("Calculate & Save"),
-        title_text = _("Physical Page Count"),
+        ok_text = L("Calculate & Save"),
+        title_text = L("Physical Page Count"),
         callback = function(spin)
             local physical_pages = spin.value
             self.ui.doc_settings:saveSetting("yanllsama_physical_pages", physical_pages)
+            self.ui.doc_settings:delSetting("yanllsama_use_embedded_pagemap")
             self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", true)
             self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_later_count", 0)
 
@@ -1314,13 +2022,411 @@ function ReaderStatistics:promptEnterPhysicalPages(bypass_lock_check)
 
             UIManager:show(InfoMessage:new{
                 text = string.format(
-                    _("Fixed pages locked!\nRatio: %.2f taps per page.\nFont auto-locked."),
+                    L("Fixed pages locked!\nRatio: %.2f taps per page.\nFont auto-locked."),
                     calculated_ratio
                 ),
                 timeout = 4,
+                dismiss_callback = function()
+                    self:maybePromptConvertLegacyStats(physical_pages, prev_total)
+                end,
             })
         end,
     })
+end
+
+function ReaderStatistics:promptGoToPhysicalPage()
+    if isFixedLayoutDocument(self.document) then
+        UIManager:show(InfoMessage:new{
+            text = L("Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."),
+            timeout = 3,
+        })
+        return
+    end
+    local phys_pages = getActivePhysicalPages(self.ui and self.ui.doc_settings)
+    if not phys_pages or phys_pages <= 0 then
+        UIManager:show(InfoMessage:new{
+            text = L("Enter a physical page count first to use this feature."),
+            timeout = 3,
+        })
+        return
+    end
+    local SpinWidget = require("ui/widget/spinwidget")
+    local cur_phys = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings)
+        or creToPhysRatio(self.ui:getCurrentPage(), self.ui.doc_settings:readSetting("yanllsama_screen_ratio") or 1.0, phys_pages)
+    UIManager:show(SpinWidget:new{
+        value = cur_phys,
+        value_min = 1,
+        value_max = phys_pages,
+        ok_always_enabled = true,
+        ok_text = L("Go"),
+        title_text = L("Go to Physical Page"),
+        callback = function(spin)
+            local target_phys = spin.value
+            local offset = getActivePageOffset(self.ui.doc_settings)
+            local raw_target = math.max(1, math.min(phys_pages, target_phys - offset))
+            local _, phys_to_cre = getBookMapPageConverters(self.ui, phys_pages)
+            local cre_page = phys_to_cre(raw_target)
+            if self.ui.link and type(self.ui.link.addCurrentLocationToStack) == "function" then
+                self.ui.link:addCurrentLocationToStack()
+            end
+            self.ui:handleEvent(Event:new("GotoPage", cre_page))
+        end,
+    })
+end
+
+function ReaderStatistics:getTodayPhysicalPagesRead()
+    local now_tbl = os.date("*t", os.time())
+    local today_str = string.format("%04d-%02d-%02d", now_tbl.year, now_tbl.month, now_tbl.day)
+    local midnight_ts = os.time({ year = now_tbl.year, month = now_tbl.month, day = now_tbl.day, hour = 0, min = 0, sec = 0 })
+    local ok_db, db_pages = withDb(self, function(conn)
+        return conn:rowexec(string.format(
+            "SELECT count(*) FROM (SELECT id_book, page FROM page_stat WHERE start_time >= %d GROUP BY id_book, page);",
+            midnight_ts
+        ))
+    end)
+    local total = (ok_db and tonumber(db_pages)) or 0
+    total = total + (self.mem_read_pages or 0)
+    return total, today_str
+end
+
+function ReaderStatistics:checkDailyPhysicalGoal()
+    if not isDailyGoalEnabled() then return end
+    local goal = getDailyGoalPages()
+    if not goal or goal <= 0 then return end
+    local now_tbl = os.date("*t", os.time())
+    local today_str = string.format("%04d-%02d-%02d", now_tbl.year, now_tbl.month, now_tbl.day)
+    if readGlobalSetting("yanllsama_pps_daily_goal_notified_day", "") == today_str then
+        return
+    end
+    local read_today = self:getTodayPhysicalPagesRead()
+    if read_today >= goal then
+        saveGlobalSetting("yanllsama_pps_daily_goal_notified_day", today_str)
+        UIManager:show(InfoMessage:new{
+            text = string.format(L("🎉 Daily goal reached! You have read %d / %d physical pages today."), read_today, goal),
+            width = getComfortDialogWidth(),
+            timeout = 4,
+        })
+    end
+end
+
+function ReaderStatistics:showChapterLengths()
+    if isFixedLayoutDocument(self.document) then return end
+    local phys_pages = getActivePhysicalPages(self.ui and self.ui.doc_settings)
+    if not phys_pages or phys_pages <= 0 then
+        UIManager:show(InfoMessage:new{
+            text = L("Enter a physical page count first to use this feature."),
+            timeout = 3,
+        })
+        return
+    end
+    local toc_mod = self.ui and self.ui.toc
+    if toc_mod and type(toc_mod.fillToc) == "function" then
+        pcall(function() toc_mod:fillToc() end)
+    end
+    local toc = toc_mod and toc_mod.toc
+    if type(toc) ~= "table" or #toc == 0 then
+        UIManager:show(InfoMessage:new{
+            text = L("No Table of Contents found for this book."),
+            timeout = 3,
+        })
+        return
+    end
+
+    local cre_to_phys = getBookMapPageConverters(self.ui, phys_pages)
+    local offset = getActivePageOffset(self.ui.doc_settings)
+    local cur_phys = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings)
+        or creToPhysRatio(self.ui:getCurrentPage(), self.ui.doc_settings:readSetting("yanllsama_screen_ratio") or 1.0, phys_pages)
+    local avg_sec = (self.avg_time and self.avg_time > 0) and self.avg_time or 60
+    local g_settings = _G.G_reader_settings
+    local dur_fmt = (g_settings and g_settings:readSetting("duration_format", "classic")) or "classic"
+
+    local kv_pairs = {}
+    for i, item in ipairs(toc) do
+        local start_cre = item.page or 1
+        local start_phys = math.max(1, math.min(phys_pages, cre_to_phys(start_cre) + offset))
+        local next_item = toc[i + 1]
+        local end_phys
+        if next_item and next_item.page then
+            local next_phys = math.max(1, math.min(phys_pages, cre_to_phys(next_item.page) + offset))
+            end_phys = math.max(start_phys, next_phys - 1)
+        else
+            end_phys = phys_pages
+        end
+        local ch_len = math.max(1, end_phys - start_phys + 1)
+        local est_sec = ch_len * avg_sec
+        local est_str = datetime.secondsToClockDuration(dur_fmt, est_sec, true)
+
+        local prefix = "  "
+        if cur_phys > end_phys then
+            prefix = "✓ "
+        elseif cur_phys >= start_phys and cur_phys <= end_phys then
+            prefix = "▸ "
+        end
+        local indent = string.rep("  ", math.max(0, (item.depth or 1) - 1))
+        local title_txt = prefix .. indent .. (item.title or ("#" .. i))
+        local val_txt = string.format(L("%d p. (%d–%d) · %s"), ch_len, start_phys, end_phys, est_str)
+
+        table.insert(kv_pairs, {
+            title_txt,
+            val_txt,
+            callback = function()
+                if self.ui.link and type(self.ui.link.addCurrentLocationToStack) == "function" then
+                    self.ui.link:addCurrentLocationToStack()
+                end
+                self.ui:handleEvent(Event:new("GotoPage", start_cre))
+            end,
+        })
+    end
+
+    UIManager:show(KeyValuePage:new{
+        title = L("Chapter Lengths (Physical Pages)"),
+        value_overflow_align = "right",
+        kv_pairs = kv_pairs,
+    })
+end
+
+function ReaderStatistics:showStatusSummary()
+    if isFixedLayoutDocument(self.document) then
+        UIManager:show(InfoMessage:new{
+            text = L("Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."),
+            timeout = 3,
+        })
+        return
+    end
+    local ds = self.ui and self.ui.doc_settings
+    if not ds then return end
+
+    local sync_enabled = ds:readSetting("yanllsama_sync_enabled") ~= false
+    local phys_pages = getActivePhysicalPages(ds)
+    local total_screens = (self.document and self.document.getPageCount and self.document:getPageCount()) or 0
+    local g_settings = _G.G_reader_settings
+    local dur_fmt = (g_settings and g_settings:readSetting("duration_format", "classic")) or "classic"
+    local more_arrow = BD.mirroredUILayout() and "◂" or "▸"
+
+    local kv_pairs = {}
+    local mode_text
+    if not sync_enabled then
+        mode_text = L("Off")
+    elseif phys_pages then
+        if ds:readSetting("yanllsama_use_embedded_pagemap") == true then
+            mode_text = L("On (Publisher Page Map)")
+        else
+            mode_text = L("On (Synced)")
+        end
+    else
+        mode_text = L("On (Not configured)")
+    end
+    table.insert(kv_pairs, { L("Sync Status"), mode_text })
+
+    if phys_pages then
+        local ratio = (total_screens > 0) and (total_screens / phys_pages)
+            or (ds:readSetting("yanllsama_screen_ratio") or 1.0)
+        local cur_phys = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, ds)
+            or creToPhysRatio(self.ui:getCurrentPage(), ratio, phys_pages)
+        local pct = Math.round(100 * cur_phys / phys_pages)
+        local remaining = math.max(0, phys_pages - cur_phys)
+        local avg_sec = (self.avg_time and self.avg_time > 0) and self.avg_time or 0
+        local pages_per_hour = (avg_sec > 0) and math.floor((3600 / avg_sec) + 0.5) or 0
+        local est_left_str = (avg_sec > 0 and remaining > 0)
+            and datetime.secondsToClockDuration(dur_fmt, remaining * avg_sec, false)
+            or _("N/A")
+        local avg_str = (avg_sec > 0)
+            and datetime.secondsToClockDuration(dur_fmt, avg_sec, false)
+            or _("N/A")
+
+        table.insert(kv_pairs, { L("Physical / Screen Pages"), string.format("%d / %d", phys_pages, total_screens) })
+        table.insert(kv_pairs, { L("Screen Ratio"), string.format(L("%.2f screens/page"), ratio), separator = true })
+        table.insert(kv_pairs, { L("Current Physical Page"), string.format("%d / %d (%d%%)", cur_phys, phys_pages, pct) })
+        table.insert(kv_pairs, { L("Remaining Pages & Time"), string.format(L("%d p. · %s"), remaining, est_left_str) })
+        if pages_per_hour > 0 then
+            table.insert(kv_pairs, { L("Reading Speed"), string.format(L("%s/page · %d p./hr"), avg_str, pages_per_hour), separator = true })
+        else
+            table.insert(kv_pairs, { L("Reading Speed"), avg_str, separator = true })
+        end
+    else
+        table.insert(kv_pairs, { L("Physical / Screen Pages"), string.format("- / %d", total_screens), separator = true })
+    end
+
+    local locked = isFontLocked(self.ui)
+    local locked_sz = ds:readSetting("yanllsama_locked_font_size")
+    local lock_txt = locked
+        and (locked_sz and string.format(L("Locked (%.1f pt)"), tonumber(locked_sz)) or L("Locked"))
+        or L("Unlocked")
+    if isFullLayoutLocked(self.ui) then
+        lock_txt = lock_txt .. " + " .. L("Full Layout")
+    end
+    table.insert(kv_pairs, { L("Font Size Lock"), lock_txt })
+
+    if isCalibrationEnabled() then
+        local off = getActivePageOffset(ds)
+        table.insert(kv_pairs, { L("Calibration Offset"), string.format("%+d", off) })
+    end
+
+    if isDailyGoalEnabled() then
+        local goal = getDailyGoalPages()
+        local read_today = self:getTodayPhysicalPagesRead()
+        local g_pct = math.min(999, Math.round(100 * read_today / goal))
+        table.insert(kv_pairs, { L("Daily Physical Page Goal"), string.format(L("%d / %d p. (%d%%)"), read_today, goal, g_pct), separator = true })
+    end
+
+    if phys_pages then
+        table.insert(kv_pairs, {
+            L("Chapter Lengths (Physical Pages)") .. " " .. more_arrow,
+            L("Open"),
+            callback = function()
+                self:showChapterLengths()
+            end,
+        })
+    end
+
+    UIManager:show(KeyValuePage:new{
+        title = L("Physical Page Sync Summary"),
+        value_overflow_align = "right",
+        kv_pairs = kv_pairs,
+    })
+end
+
+function ReaderStatistics:promptCalibrateCurrentPage()
+    local phys_pages = getActivePhysicalPages(self.ui and self.ui.doc_settings)
+    if not phys_pages or phys_pages <= 0 then
+        UIManager:show(InfoMessage:new{
+            text = L("Enter a physical page count first to use this feature."),
+            timeout = 3,
+        })
+        return
+    end
+    local SpinWidget = require("ui/widget/spinwidget")
+    local raw_phys = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings, true)
+        or creToPhysRatio(self.ui:getCurrentPage(), self.ui.doc_settings:readSetting("yanllsama_screen_ratio") or 1.0, phys_pages)
+    local cur_adj = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings, false) or raw_phys
+    UIManager:show(SpinWidget:new{
+        value = cur_adj,
+        value_min = 1,
+        value_max = phys_pages,
+        ok_always_enabled = true,
+        ok_text = L("Calibrate"),
+        title_text = L("Current Page in Print Book"),
+        callback = function(spin)
+            local new_offset = spin.value - raw_phys
+            self.ui.doc_settings:saveSetting("yanllsama_page_offset", new_offset)
+            self._yanllsama_phys_label_prev = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings)
+            if self.ui.pagemap then
+                self.ui.pagemap.page_labels_cache = nil
+                if type(self.ui.pagemap.updateVisibleLabels) == "function" then
+                    pcall(self.ui.pagemap.updateVisibleLabels, self.ui.pagemap)
+                end
+            end
+            if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
+            UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
+            UIManager:show(InfoMessage:new{
+                text = string.format(L("Calibration saved! Offset: %+d pages."), new_offset),
+                width = getComfortDialogWidth(),
+                timeout = 3,
+            })
+        end,
+    })
+end
+
+function ReaderStatistics:promptManualPageOffset()
+    local phys_pages = getActivePhysicalPages(self.ui and self.ui.doc_settings)
+    if not phys_pages or phys_pages <= 0 then
+        UIManager:show(InfoMessage:new{
+            text = L("Enter a physical page count first to use this feature."),
+            timeout = 3,
+        })
+        return
+    end
+    local SpinWidget = require("ui/widget/spinwidget")
+    local cur_off = getActivePageOffset(self.ui.doc_settings)
+    UIManager:show(SpinWidget:new{
+        value = cur_off,
+        value_min = -500,
+        value_max = 500,
+        ok_always_enabled = true,
+        ok_text = L("Save"),
+        title_text = L("Manual Page Offset (+/-)"),
+        callback = function(spin)
+            self.ui.doc_settings:saveSetting("yanllsama_page_offset", spin.value)
+            self._yanllsama_phys_label_prev = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings)
+            if self.ui.pagemap then
+                self.ui.pagemap.page_labels_cache = nil
+                if type(self.ui.pagemap.updateVisibleLabels) == "function" then
+                    pcall(self.ui.pagemap.updateVisibleLabels, self.ui.pagemap)
+                end
+            end
+            if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
+            UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
+            UIManager:show(InfoMessage:new{
+                text = string.format(L("Calibration saved! Offset: %+d pages."), spin.value),
+                width = getComfortDialogWidth(),
+                timeout = 3,
+            })
+        end,
+    })
+end
+
+function ReaderStatistics:resetPageOffset()
+    if not self.ui or not self.ui.doc_settings then return end
+    self.ui.doc_settings:delSetting("yanllsama_page_offset")
+    local phys_pages = getActivePhysicalPages(self.ui.doc_settings)
+    if phys_pages then
+        self._yanllsama_phys_label_prev = getPagemapPhysicalPage(self.ui.pagemap, phys_pages, self.ui.doc_settings)
+    end
+    if self.ui.pagemap then
+        self.ui.pagemap.page_labels_cache = nil
+        if type(self.ui.pagemap.updateVisibleLabels) == "function" then
+            pcall(self.ui.pagemap.updateVisibleLabels, self.ui.pagemap)
+        end
+    end
+    if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
+    UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
+    UIManager:show(InfoMessage:new{
+        text = L("Calibration offset reset to 0."),
+        timeout = 2,
+    })
+end
+
+function ReaderStatistics:promptSetWizardMinScreens()
+    local SpinWidget = require("ui/widget/spinwidget")
+    UIManager:show(SpinWidget:new{
+        value = getWizardMinScreens(),
+        value_min = 0,
+        value_max = 500,
+        value_step = 5,
+        value_hold_step = 20,
+        ok_always_enabled = true,
+        ok_text = L("Save"),
+        title_text = L("Skip Short Books Under (Screens)"),
+        callback = function(spin)
+            saveGlobalSetting("yanllsama_pps_wizard_min_screens", spin.value)
+        end,
+    })
+end
+
+function ReaderStatistics:promptSetDailyGoalPages()
+    local SpinWidget = require("ui/widget/spinwidget")
+    UIManager:show(SpinWidget:new{
+        value = getDailyGoalPages(),
+        value_min = 1,
+        value_max = 1000,
+        value_step = 5,
+        value_hold_step = 25,
+        ok_always_enabled = true,
+        ok_text = L("Save"),
+        title_text = L("Daily Physical Page Goal"),
+        callback = function(spin)
+            saveGlobalSetting("yanllsama_pps_daily_goal_pages", spin.value)
+        end,
+    })
+end
+
+function ReaderStatistics:applyOverlapMarkerPreference(enabled)
+    saveGlobalSetting("yanllsama_pps_overlap_marker", enabled)
+    if self.ui and self.ui.doc_settings and getActivePhysicalPages(self.ui.doc_settings) then
+        self.ui.doc_settings:saveSetting("show_page_overlap_marker", enabled)
+        if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
+        UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
+    end
 end
 
 function ReaderStatistics:openFontTabForWizard()
@@ -1337,8 +2443,8 @@ function ReaderStatistics:openFontTabForWizard()
         value_hold_step = 2,
         precision = "%.1f",
         ok_always_enabled = true,
-        ok_text = _("Save & Continue"),
-        title_text = _("Select Font Size"),
+        ok_text = L("Save & Continue"),
+        title_text = L("Select Font Size"),
         callback = function(spin)
             local new_size = spin.value
             if self.ui and self.ui.font and type(self.ui.font.onSetFontSize) == "function" then
@@ -1361,19 +2467,19 @@ function ReaderStatistics:showOnboardingFontStep()
     local ButtonDialog = require("ui/widget/buttondialog")
     local dlg
     dlg = ButtonDialog:new{
-        title = _("Have you set your preferred font size for this book?"),
+        title = L("Have you set your preferred font size for this book?"),
         title_align = "center",
         buttons = {
             {
                 {
-                    text = _("Yes, Continue"),
+                    text = L("Yes, Continue"),
                     callback = function()
                         UIManager:close(dlg)
                         self:promptEnterPhysicalPages(true)
                     end,
                 },
                 {
-                    text = _("No, Adjust Font"),
+                    text = L("No, Adjust Font"),
                     callback = function()
                         UIManager:close(dlg)
                         self:openFontTabForWizard()
@@ -1385,9 +2491,39 @@ function ReaderStatistics:showOnboardingFontStep()
     UIManager:show(dlg)
 end
 
+function ReaderStatistics:applyQuickSuggestedSync(physical_pages, use_embedded)
+    if not physical_pages or physical_pages <= 0 then return end
+    local prev_total = (self.data and self.data.pages) or (self.document and self.document.getPageCount and self.document:getPageCount())
+    self.ui.doc_settings:saveSetting("yanllsama_physical_pages", physical_pages)
+    if use_embedded then
+        self.ui.doc_settings:saveSetting("yanllsama_use_embedded_pagemap", true)
+    else
+        self.ui.doc_settings:delSetting("yanllsama_use_embedded_pagemap")
+    end
+    self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", true)
+    self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_later_count", 0)
+
+    local calculated_ratio = self:applyPerfectSync(physical_pages, not use_embedded, false)
+    if type(self.resetLayout) == "function" then self:resetLayout() end
+    if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
+    UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
+
+    UIManager:show(InfoMessage:new{
+        text = string.format(
+            L("Fixed pages locked!\nRatio: %.2f taps per page.\nFont auto-locked."),
+            calculated_ratio
+        ),
+        timeout = 4,
+        dismiss_callback = function()
+            self:maybePromptConvertLegacyStats(physical_pages, prev_total)
+        end,
+    })
+end
+
 function ReaderStatistics:maybeShowOnboardingWizard()
     if not self.ui or not self.ui.doc_settings or not self.document then return end
-    if isPdfDocument(self.document) then return end
+    if isFixedLayoutDocument(self.document) then return end
+    if not isWizardEnabled() then return end
     if self.ui._yanllsama_onboarding_shown then return end
     if self.ui.doc_settings:readSetting("yanllsama_sync_enabled") == false then return end
 
@@ -1398,22 +2534,165 @@ function ReaderStatistics:maybeShowOnboardingWizard()
     local later_count = tonumber(self.ui.doc_settings:readSetting("yanllsama_sync_prompt_later_count")) or 0
     if later_count >= 3 then return end
 
+    local min_screens = getWizardMinScreens()
+    local total_screens = self.document.getPageCount and self.document:getPageCount() or 0
+    if min_screens > 0 and total_screens > 0 and total_screens < min_screens then
+        return
+    end
+
     self.ui._yanllsama_onboarding_shown = true
 
-    UIManager:scheduleIn(0.6, function()
+    if self.ui._yanllsama_onboarding_task then
+        UIManager:unschedule(self.ui._yanllsama_onboarding_task)
+    end
+    local owner_ui = self.ui
+    local onboarding_task
+    onboarding_task = function()
+        if owner_ui then
+            owner_ui._yanllsama_onboarding_task = nil
+        end
+        if getCurrentReaderUI() ~= owner_ui then return end
         if not self.ui or not self.ui.doc_settings or not self.document then return end
         local cur_phys = tonumber(self.ui.doc_settings:readSetting("yanllsama_physical_pages"))
         if cur_phys and cur_phys > 0 then return end
 
         local ButtonDialog = require("ui/widget/buttondialog")
         local dlg
+        local function dismissLater()
+            UIManager:close(dlg)
+            local new_count = (tonumber(self.ui.doc_settings:readSetting("yanllsama_sync_prompt_later_count")) or 0) + 1
+            self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_later_count", new_count)
+            if new_count >= 3 then
+                self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", true)
+            end
+        end
+        local function dismissForever()
+            UIManager:close(dlg)
+            self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", true)
+        end
+
+        -- Priority 1: Publisher embedded page-list detected
+        local embedded_count = getEmbeddedPageMapCount(self.ui)
+        if embedded_count then
+            dlg = ButtonDialog:new{
+                title = string.format(
+                    L("This EPUB already includes the publisher's real page numbers (%d pages).\nHow would you like to sync?"),
+                    embedded_count
+                ),
+                title_align = "center",
+                buttons = {
+                    {
+                        {
+                            text = string.format(L("Use Embedded Pages (%d)"), embedded_count),
+                            callback = function()
+                                UIManager:close(dlg)
+                                self:applyQuickSuggestedSync(embedded_count, true)
+                            end,
+                        },
+                    },
+                    {
+                        {
+                            text = L("Enter Manually"),
+                            callback = function()
+                                UIManager:close(dlg)
+                                self:showOnboardingFontStep()
+                            end,
+                        },
+                    },
+                    {
+                        { text = L("Not Now"), callback = dismissLater },
+                        { text = L("Don't Ask Again"), callback = dismissForever },
+                    },
+                },
+            }
+            UIManager:show(dlg)
+            return
+        end
+
+        -- Priority 2: Book Memory Catalog match
+        local catalog_pages = lookupBookInCatalog(self.ui)
+        if catalog_pages then
+            dlg = ButtonDialog:new{
+                title = string.format(
+                    L("Found saved page count (%d pages) for this book in Book Memory.\nWould you like to apply it now?"),
+                    catalog_pages
+                ),
+                title_align = "center",
+                buttons = {
+                    {
+                        {
+                            text = string.format(L("Apply %d Pages"), catalog_pages),
+                            callback = function()
+                                UIManager:close(dlg)
+                                self:applyQuickSuggestedSync(catalog_pages, false)
+                            end,
+                        },
+                    },
+                    {
+                        {
+                            text = L("Enter Different Count"),
+                            callback = function()
+                                UIManager:close(dlg)
+                                self:showOnboardingFontStep()
+                            end,
+                        },
+                    },
+                    {
+                        { text = L("Not Now"), callback = dismissLater },
+                        { text = L("Don't Ask Again"), callback = dismissForever },
+                    },
+                },
+            }
+            UIManager:show(dlg)
+            return
+        end
+
+        -- Priority 3: Calibre / EPUB metadata page count hint
+        local meta_pages = detectMetadataPageCount(self.ui)
+        if meta_pages then
+            dlg = ButtonDialog:new{
+                title = string.format(
+                    L("Book metadata lists %d pages.\nWould you like to set up Physical Page Sync with this count?"),
+                    meta_pages
+                ),
+                title_align = "center",
+                buttons = {
+                    {
+                        {
+                            text = string.format(L("Use %d Pages"), meta_pages),
+                            callback = function()
+                                UIManager:close(dlg)
+                                self:applyQuickSuggestedSync(meta_pages, false)
+                            end,
+                        },
+                    },
+                    {
+                        {
+                            text = L("Enter Manually"),
+                            callback = function()
+                                UIManager:close(dlg)
+                                self:showOnboardingFontStep()
+                            end,
+                        },
+                    },
+                    {
+                        { text = L("Not Now"), callback = dismissLater },
+                        { text = L("Don't Ask Again"), callback = dismissForever },
+                    },
+                },
+            }
+            UIManager:show(dlg)
+            return
+        end
+
+        -- Default onboarding wizard
         dlg = ButtonDialog:new{
-            title = _("Would you like to set up Physical Page Sync for this book?"),
+            title = L("Would you like to set up Physical Page Sync for this book?"),
             title_align = "center",
             buttons = {
                 {
                     {
-                        text = _("Yes, Set Up"),
+                        text = L("Yes, Set Up"),
                         callback = function()
                             UIManager:close(dlg)
                             self:showOnboardingFontStep()
@@ -1421,32 +2700,18 @@ function ReaderStatistics:maybeShowOnboardingWizard()
                     },
                 },
                 {
-                    {
-                        text = _("Not Now"),
-                        callback = function()
-                            UIManager:close(dlg)
-                            local new_count = (tonumber(self.ui.doc_settings:readSetting("yanllsama_sync_prompt_later_count")) or 0) + 1
-                            self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_later_count", new_count)
-                            if new_count >= 3 then
-                                self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", true)
-                            end
-                        end,
-                    },
-                    {
-                        text = _("Don't Ask Again"),
-                        callback = function()
-                            UIManager:close(dlg)
-                            self.ui.doc_settings:saveSetting("yanllsama_sync_prompt_dismissed", true)
-                        end,
-                    },
+                    { text = L("Not Now"), callback = dismissLater },
+                    { text = L("Don't Ask Again"), callback = dismissForever },
                 },
             },
         }
         UIManager:show(dlg)
-    end)
+    end
+    owner_ui._yanllsama_onboarding_task = onboarding_task
+    UIManager:scheduleIn(0.6, onboarding_task)
 end
 
--- Event handlers for the bottom ConfigDialog tab
+-- Event handlers for the bottom ConfigDialog tab & Dispatcher gestures
 function ReaderStatistics:onYanllsamaSetActive(new_state)
     self:setPhysicalSyncActive(new_state)
     return true
@@ -1457,12 +2722,37 @@ function ReaderStatistics:onYanllsamaSetFontLock(new_state)
     return true
 end
 
+function ReaderStatistics:onYanllsamaPpsToggleFontLock()
+    self:setFontLockState(nil)
+    return true
+end
+
 function ReaderStatistics:onYanllsamaPromptEnterPages()
     if self.ui and self.ui.config and self.ui.config.config_dialog then
         self.ui.config:onCloseConfigMenu()
     end
     UIManager:tickAfterNext(function()
         self:promptEnterPhysicalPages(false)
+    end)
+    return true
+end
+
+function ReaderStatistics:onYanllsamaPpsGotoPage()
+    if self.ui and self.ui.config and self.ui.config.config_dialog then
+        self.ui.config:onCloseConfigMenu()
+    end
+    UIManager:tickAfterNext(function()
+        self:promptGoToPhysicalPage()
+    end)
+    return true
+end
+
+function ReaderStatistics:onYanllsamaPpsStatusSummary()
+    if self.ui and self.ui.config and self.ui.config.config_dialog then
+        self.ui.config:onCloseConfigMenu()
+    end
+    UIManager:tickAfterNext(function()
+        self:showStatusSummary()
     end)
     return true
 end
@@ -1479,8 +2769,7 @@ end
 
 function ReaderStatistics:initData()
     self.is_doc = true
-    self._yanllsama_is_pdf = (self.document and self.document.file
-        and string.match(string.lower(self.document.file), "%.pdf$") ~= nil) or false
+    self._yanllsama_is_pdf = isFixedLayoutDocument(self.document)
     if self.ui then
         local sw, sh = getScreenDimensions()
         self.ui._yanllsama_last_screen_w = sw
@@ -1518,16 +2807,66 @@ function ReaderStatistics:initData()
     end
     self.data.series = series or "N/A"
 
-    if physical_pages then
+    -- Ensure locked font size matches the actual rendered font size before sync ratio is calculated
+    local font_size_drifted = false
+    if physical_pages and not self._yanllsama_is_pdf and isFontLocked(self.ui) then
+        local locked_size = self.ui.doc_settings:readSetting("yanllsama_locked_font_size")
+        local cur_size = (self.ui.font and self.ui.font.configurable and self.ui.font.configurable.font_size)
+            or (self.document and self.document.configurable and self.document.configurable.font_size)
+        if cur_size then
+            if not locked_size then
+                self.ui.doc_settings:saveSetting("yanllsama_locked_font_size", cur_size)
+            elseif cur_size ~= locked_size then
+                -- Keep rendered font truthful (e.g., cross-device sync) and align lock + ratio to it
+                self.ui.doc_settings:saveSetting("yanllsama_locked_font_size", cur_size)
+                font_size_drifted = true
+            end
+        end
+    end
+
+    -- Detect universal display/device dimension or total screen count changes across devices
+    local display_layout_changed = false
+    if physical_pages and not self._yanllsama_is_pdf then
+        local cur_sw, cur_sh = getScreenDimensions()
+        local saved_sw = tonumber(self.ui.doc_settings:readSetting("yanllsama_synced_screen_w"))
+        local saved_sh = tonumber(self.ui.doc_settings:readSetting("yanllsama_synced_screen_h"))
+        local saved_screens = tonumber(self.ui.doc_settings:readSetting("yanllsama_synced_total_screens"))
+        local cur_screens = self.document and self.document.getPageCount and self.document:getPageCount()
+        if (saved_sw and saved_sh and cur_sw and cur_sh and (saved_sw ~= cur_sw or saved_sh ~= cur_sh))
+            or (saved_screens and cur_screens and saved_screens > 0 and cur_screens > 0 and saved_screens ~= cur_screens) then
+            display_layout_changed = true
+        end
+    end
+
+    if physical_pages and not self._yanllsama_is_pdf then
         self.data.pages = physical_pages
         _G.yanllsama_current_physical_pages = physical_pages
         if self.document and self.document.getPageCount then
-            self:applyPerfectSync(physical_pages, false, true)
+            local updated_ratio = self:applyPerfectSync(physical_pages, font_size_drifted, true)
+            if display_layout_changed and updated_ratio then
+                UIManager:scheduleIn(0.8, function()
+                    if getCurrentReaderUI() ~= self.ui then return end
+                    UIManager:show(InfoMessage:new{
+                        text = string.format(
+                            L("Display layout changed. Physical page ratio automatically updated: %.2f screens/page"),
+                            updated_ratio
+                        ),
+                        width = getComfortDialogWidth(),
+                        timeout = 3,
+                    })
+                end)
+            end
         end
     else
         self.data.pages = self.document:getPageCount()
         _G.yanllsama_current_physical_pages = nil
-        self:maybeShowOnboardingWizard()
+        if not self._yanllsama_is_pdf then
+            self:maybeShowOnboardingWizard()
+        end
+    end
+
+    if self.ui then
+        self.ui._yanllsama_ready = true
     end
 
     local BookStatusWidget = require("ui/widget/bookstatuswidget")
@@ -1553,21 +2892,6 @@ function ReaderStatistics:initData()
     -- Font Size Locking Protection
     -- ==========================================
     installFontProtection(self)
-    if isFontLocked(self.ui) then
-        local locked_size = self.ui.doc_settings:readSetting("yanllsama_locked_font_size")
-        local cur_size = (self.ui.font and self.ui.font.configurable and self.ui.font.configurable.font_size)
-            or (self.document and self.document.configurable and self.document.configurable.font_size)
-        if not locked_size and cur_size then
-            self.ui.doc_settings:saveSetting("yanllsama_locked_font_size", cur_size)
-        elseif locked_size and cur_size and cur_size ~= locked_size then
-            if self.ui.font and self.ui.font.configurable then
-                self.ui.font.configurable.font_size = locked_size
-            end
-            if self.document and self.document.configurable then
-                self.document.configurable.font_size = locked_size
-            end
-        end
-    end
     -- ==========================================
     self.data.highlights, self.data.notes = self.ui.annotation:getNumberOfHighlightsAndNotes()
     self.id_curr_book = self:getIdBookDB()
@@ -1576,15 +2900,8 @@ function ReaderStatistics:initData()
     -- ==========================================
     -- Database Update (Persist physical pages in DB only if changed)
     -- ==========================================
-    if physical_pages then
-        local target_db = getDbPath(self)
-        if target_db then
-            local conn = SQ3.open(target_db)
-            if conn then
-                conn:exec(string.format("UPDATE book SET pages = %d WHERE id = %d AND pages != %d;", physical_pages, self.id_curr_book, physical_pages))
-                conn:close()
-            end
-        end
+    if physical_pages and not self._yanllsama_is_pdf then
+        updateBookPagesInDB(self, physical_pages)
     end
     -- ==========================================
 
@@ -1635,7 +2952,7 @@ end
 
 local function handleScreenOrientationChange(stats, dimen)
     if not stats or not stats.ui or not stats.ui.doc_settings then return end
-    if isPdfDocument(stats.document) then return end
+    if isFixedLayoutDocument(stats.document) then return end
     local w, h = getScreenDimensions(dimen)
     if not w or not h then return end
 
@@ -1694,11 +3011,23 @@ function ReaderStatistics:resetVolatileStats(now_ts)
     end
 end
 
+function ReaderStatistics:getPageTimeTotalStats(id_book)
+    if not id_book then return 0, 0 end
+    local cap_sec = (self.id_curr_book and id_book == self.id_curr_book)
+        and getEffectiveMaxSec(self)
+        or ((self.settings and tonumber(self.settings.max_sec)) or 120)
+    local ok, total_pages, total_time = withDb(self, function(conn)
+        return conn:rowexec(string.format(STATISTICS_SQL_BOOK_CAPPED_TOTALS_QUERY, cap_sec, id_book))
+    end)
+    if not ok then
+        return 0, 0
+    end
+    return tonumber(total_pages) or 0, tonumber(total_time) or 0
+end
+
 function ReaderStatistics:getStatsBookStatus()
     if not (self.settings.is_enabled and self.id_curr_book) then return end
     self:insertDB()
-    local conn = SQ3.open(getDbPath(self))
-    if not conn then return end
     local sql_stmt = [[
         SELECT count(*)
         FROM   (
@@ -1708,9 +3037,12 @@ function ReaderStatistics:getStatsBookStatus()
                     GROUP  BY dates
                );
     ]]
-    local total_days = conn:rowexec(string.format(sql_stmt, self.id_curr_book))
-    local total_read_pages, total_time_book = conn:rowexec(string.format(STATISTICS_SQL_BOOK_TOTALS_QUERY, self.id_curr_book))
-    conn:close()
+    local ok, total_days, total_read_pages, total_time_book = withDb(self, function(conn)
+        local d = conn:rowexec(string.format(sql_stmt, self.id_curr_book))
+        local rp, tb = conn:rowexec(string.format(STATISTICS_SQL_BOOK_TOTALS_QUERY, self.id_curr_book))
+        return d, rp, tb
+    end)
+    if not ok then return end
 
     total_read_pages = tonumber(total_read_pages) or 0
     local p = getActivePhysicalPages(self.ui and self.ui.doc_settings)
@@ -1762,56 +3094,72 @@ function ReaderStatistics:insertDB(updated_pagecount)
         cur_page_start_ts = cur_page_data_tuple[1]
     end
 
+    local physical_pages_lock = getActivePhysicalPages(self.ui and self.ui.doc_settings)
+    local effective_pagecount = physical_pages_lock or (updated_pagecount and updated_pagecount or self.data.pages)
+    local effective_max_sec = getEffectiveMaxSec(self)
+
     local conn = SQ3.open(getDbPath(self))
     if not conn then return end
 
-    -- Single atomic transaction for all writes (1 fsync instead of 3)
-    conn:exec('BEGIN;')
-    if has_pending_data then
-        local stmt = conn:prepare("INSERT OR IGNORE INTO page_stat_data VALUES(?, ?, ?, ?, ?);")
-        for page, data_list in pairs(self.page_stat) do
-            for _, data_tuple in ipairs(data_list) do
-                -- See self.page_stat declaration above about the tuple's layout
-                local ts = data_tuple[1]
-                local duration = data_tuple[2]
-                -- Skip placeholder durations
-                if duration > 0 then
-                    stmt:reset():bind(id_book, page, ts, duration, self.data.pages):step()
+    local book_read_pages, book_read_time
+    local ok_tx, tx_err = pcall(function()
+        -- Single atomic transaction for all writes (1 fsync instead of 3)
+        conn:exec('BEGIN;')
+        if has_pending_data then
+            local stmt = conn:prepare("INSERT OR IGNORE INTO page_stat_data VALUES(?, ?, ?, ?, ?);")
+            for page, data_list in pairs(self.page_stat) do
+                for _, data_tuple in ipairs(data_list) do
+                    -- See self.page_stat declaration above about the tuple's layout
+                    local ts = data_tuple[1]
+                    local duration = data_tuple[2]
+                    -- Skip placeholder durations
+                    if duration > 0 then
+                        stmt:reset():bind(id_book, page, ts, duration, effective_pagecount):step()
+                    end
                 end
             end
+            stmt:close()
         end
-        stmt:close()
+
+        -- Update the new pagecount now, so that subsequent queries against the view are accurate
+        -- If physical page lock is active, ignore updated_pagecount and preserve lock
+        local stmt_pages = conn:prepare([[
+            UPDATE book
+            SET    pages = ?
+            WHERE  id = ? AND pages != ?;
+        ]])
+        stmt_pages:reset():bind(effective_pagecount, id_book, effective_pagecount):step()
+        stmt_pages:close()
+
+        book_read_pages, book_read_time = conn:rowexec(string.format(STATISTICS_SQL_BOOK_CAPPED_TOTALS_QUERY, effective_max_sec, id_book))
+        local total_read_pages, total_read_time = conn:rowexec(string.format(STATISTICS_SQL_BOOK_TOTALS_QUERY, id_book))
+        local clamped_read_pages = tonumber(total_read_pages) or 0
+        if physical_pages_lock and clamped_read_pages > physical_pages_lock then
+            clamped_read_pages = physical_pages_lock
+        end
+
+        -- And now update the rest of the book table...
+        local stmt_book = conn:prepare([[
+            UPDATE book
+            SET    last_open = ?,
+                   notes = ?,
+                   highlights = ?,
+                   total_read_time = ?,
+                   total_read_pages = ?
+            WHERE  id = ?;
+        ]])
+        stmt_book:reset():bind(now_ts, self.data.notes, self.data.highlights, total_read_time, clamped_read_pages, id_book):step()
+        stmt_book:close()
+        conn:exec('COMMIT;')
+    end)
+
+    if not ok_tx then
+        logger.warn("PhysicalPageSync: insertDB transaction failed:", tx_err)
+        pcall(conn.exec, conn, 'ROLLBACK;')
+        pcall(conn.close, conn)
+        return
     end
-
-    -- Update the new pagecount now, so that subsequent queries against the view are accurate
-    -- If physical page lock is active, ignore updated_pagecount and preserve lock
-    local physical_pages_lock = getActivePhysicalPages(self.ui and self.ui.doc_settings)
-    local effective_pagecount = physical_pages_lock or (updated_pagecount and updated_pagecount or self.data.pages)
-    local stmt_pages = conn:prepare([[
-        UPDATE book
-        SET    pages = ?
-        WHERE  id = ? AND pages != ?;
-    ]])
-    stmt_pages:reset():bind(effective_pagecount, id_book, effective_pagecount):step()
-    stmt_pages:close()
-
-    local book_read_pages, book_read_time = conn:rowexec(string.format(STATISTICS_SQL_BOOK_CAPPED_TOTALS_QUERY, self.settings.max_sec, id_book))
-    local total_read_pages, total_read_time = conn:rowexec(string.format(STATISTICS_SQL_BOOK_TOTALS_QUERY, id_book))
-
-    -- And now update the rest of the book table...
-    local stmt_book = conn:prepare([[
-        UPDATE book
-        SET    last_open = ?,
-               notes = ?,
-               highlights = ?,
-               total_read_time = ?,
-               total_read_pages = ?
-        WHERE  id = ?;
-    ]])
-    stmt_book:reset():bind(now_ts, self.data.notes, self.data.highlights, total_read_time, total_read_pages, id_book):step()
-    stmt_book:close()
-    conn:exec('COMMIT;')
-    conn:close()
+    pcall(conn.close, conn)
 
     self.book_read_pages = tonumber(book_read_pages) or 0
     self.book_read_time = tonumber(book_read_time) or 0
@@ -1830,29 +3178,30 @@ function ReaderStatistics:getCurrentStat()
     local today_duration, today_pages = self:getTodayBookStats()
     local current_duration, current_pages = self:getCurrentBookStats()
 
-    local conn = SQ3.open(getDbPath(self))
-    if not conn then return {} end
-    local highlights, notes = conn:rowexec(string.format("SELECT highlights, notes FROM book WHERE id = %d;", id_book))
-    local sql_stmt = [[
-        SELECT count(*)
-        FROM   (
-                    SELECT strftime('%%Y-%%m-%%d', start_time, 'unixepoch', 'localtime') AS dates
-                    FROM   page_stat
-                    WHERE  id_book = %d
-                    GROUP  BY dates
-               );
-    ]]
-    local total_days = conn:rowexec(string.format(sql_stmt, id_book))
+    local ok_db, highlights, notes, total_days, total_time_book, total_read_pages, first_open = withDb(self, function(conn)
+        local hl, nt = conn:rowexec(string.format("SELECT highlights, notes FROM book WHERE id = %d;", id_book))
+        local sql_days = [[
+            SELECT count(*)
+            FROM   (
+                        SELECT strftime('%%Y-%%m-%%d', start_time, 'unixepoch', 'localtime') AS dates
+                        FROM   page_stat
+                        WHERE  id_book = %d
+                        GROUP  BY dates
+                   );
+        ]]
+        local td = conn:rowexec(string.format(sql_days, id_book))
 
-    sql_stmt = [[
-        SELECT sum(duration),
-               count(DISTINCT page),
-               min(start_time)
-        FROM   page_stat
-        WHERE  id_book = %d;
-    ]]
-    local total_time_book, total_read_pages, first_open = conn:rowexec(string.format(sql_stmt, id_book))
-    conn:close()
+        local sql_tot = [[
+            SELECT sum(duration),
+                   count(DISTINCT page),
+                   min(start_time)
+            FROM   page_stat
+            WHERE  id_book = %d;
+        ]]
+        local ttb, trp, fo = conn:rowexec(string.format(sql_tot, id_book))
+        return hl, nt, td, ttb, trp, fo
+    end)
+    if not ok_db then return {} end
 
     local __, book_read_time = self:getPageTimeTotalStats(id_book)
     local now_ts = os.time()
@@ -2004,39 +3353,43 @@ function ReaderStatistics:getBookStat(id_book)
     if self.id_curr_book and id_book == self.id_curr_book then
         self:insertDB()
     end
-    local conn = SQ3.open(getDbPath(self))
-    if not conn then return {} end
-    local sql_stmt = [[
-        SELECT title, authors, pages, last_open, highlights, notes
-        FROM book
-        WHERE id = %d;
-    ]]
-    local title, authors, pages, last_open, highlights, notes = conn:rowexec(string.format(sql_stmt, id_book))
+    local ok_db, book_row, stat_row = withDb(self, function(conn)
+        local sql_book = [[
+            SELECT title, authors, pages, last_open, highlights, notes
+            FROM book
+            WHERE id = %d;
+        ]]
+        local t, a, pg, lo, hl, nt = conn:rowexec(string.format(sql_book, id_book))
+
+        local sql_days = [[
+            SELECT count(*)
+            FROM   (
+                        SELECT strftime('%%Y-%%m-%%d', start_time, 'unixepoch', 'localtime') AS dates
+                        FROM   page_stat
+                        WHERE  id_book = %d
+                        GROUP  BY dates
+                   );
+        ]]
+        local td = conn:rowexec(string.format(sql_days, id_book))
+
+        local sql_tot = [[
+            SELECT sum(duration),
+                   count(DISTINCT page),
+                   min(start_time),
+                   (select max(ps2.page) from page_stat as ps2 where ps2.id_book = %d and ps2.start_time = max(page_stat.start_time))
+            FROM   page_stat
+            WHERE  id_book = %d;
+        ]]
+        local ttb, trp, fo, lp = conn:rowexec(string.format(sql_tot, id_book, id_book))
+        return { t, a, pg, lo, hl, nt }, { td, ttb, trp, fo, lp }
+    end)
+    if not ok_db or not book_row then return {} end
+
+    local title, authors, pages, last_open, highlights, notes = unpack(book_row)
+    local total_days, total_time_book, total_read_pages, first_open, last_page = unpack(stat_row)
 
     highlights = highlights and tonumber(highlights) or "?"
     notes = notes and tonumber(notes) or "?"
-
-    sql_stmt = [[
-        SELECT count(*)
-        FROM   (
-                    SELECT strftime('%%Y-%%m-%%d', start_time, 'unixepoch', 'localtime') AS dates
-                    FROM   page_stat
-                    WHERE  id_book = %d
-                    GROUP  BY dates
-               );
-    ]]
-    local total_days = conn:rowexec(string.format(sql_stmt, id_book))
-
-    sql_stmt = [[
-        SELECT sum(duration),
-               count(DISTINCT page),
-               min(start_time),
-               (select max(ps2.page) from page_stat as ps2 where ps2.id_book = %d and ps2.start_time = max(page_stat.start_time))
-        FROM   page_stat
-        WHERE  id_book = %d;
-    ]]
-    local total_time_book, total_read_pages, first_open, last_page = conn:rowexec(string.format(sql_stmt, id_book, id_book))
-    conn:close()
 
     local book_read_pages, book_read_time = self:getPageTimeTotalStats(id_book)
     local now_ts = os.time()
@@ -2073,7 +3426,7 @@ function ReaderStatistics:getBookStat(id_book)
     local avg_time_per_page = (book_read_pages and book_read_pages > 0) and (book_read_time / book_read_pages) or 0
     local total_days_num = math.max(1, tonumber(total_days) or 0)
     local g_settings = _G.G_reader_settings
-    local user_duration_format = g_settings and g_settings:readSetting("duration_format")
+    local user_duration_format = (g_settings and g_settings:readSetting("duration_format", "classic")) or "classic"
     local more_arrow = BD.mirroredUILayout() and "◂" or "▸"
     return {
         { _("Title"), title},
@@ -2130,8 +3483,7 @@ function ReaderStatistics:onPageUpdate(pageno)
 
     local is_pdf = self._yanllsama_is_pdf
     if is_pdf == nil then
-        is_pdf = (self.document and self.document.file
-            and string.match(string.lower(self.document.file), "%.pdf$") ~= nil) or false
+        is_pdf = isFixedLayoutDocument(self.document)
         self._yanllsama_is_pdf = is_pdf
     end
 
@@ -2313,8 +3665,12 @@ function ReaderStatistics:onPageUpdate(pageno)
         last_screen_valid = last_screen_diff
     end
 
-    -- Accumulated interim times + final screen time = Total physical page duration
+    -- Accumulated interim times + final screen time = Total physical page duration (capped consistently)
     local total_page_time = (self._yanllsama_phys_curr_acc_dur or 0) + last_screen_valid
+    local effective_max_sec = getEffectiveMaxSec(self)
+    if total_page_time > effective_max_sec then
+        total_page_time = effective_max_sec
+    end
     local valid_time = 0
     if total_page_time >= self.settings.min_sec then
         valid_time = total_page_time
@@ -2361,8 +3717,8 @@ function ReaderStatistics:onPageUpdate(pageno)
         self._phys_curr = nil
         self._phys_next = nil
         self._phys_curr_anchored = nil
-        self._yanllsama_screen_last_ts = nil
-        self._yanllsama_phys_curr_acc_dur = nil
+        self._yanllsama_screen_last_ts = now_ts
+        self._yanllsama_phys_curr_acc_dur = 0
         return
     end
 
@@ -2401,6 +3757,10 @@ function ReaderStatistics:onPageUpdate(pageno)
     -- Clear temporary physical page variables
     self._phys_curr = nil
     self._phys_next = nil
+
+    if valid_time > 0 and isDailyGoalEnabled() then
+        self:checkDailyPhysicalGoal()
+    end
 end
 
 function ReaderStatistics:onCloseDocument()
@@ -2418,6 +3778,12 @@ function ReaderStatistics:onCloseDocument()
             UIManager:unschedule(self.ui._yanllsama_dynamic_recalc_task)
             self.ui._yanllsama_dynamic_recalc_task = nil
         end
+        if self.ui._yanllsama_onboarding_task then
+            UIManager:unschedule(self.ui._yanllsama_onboarding_task)
+            self.ui._yanllsama_onboarding_task = nil
+        end
+        self.ui._yanllsama_ready = nil
+        self.ui._yanllsama_screens_before_config = nil
         self.ui._yanllsama_font_changed_pending = nil
         self.ui._yanllsama_recalc_reason = nil
         self.ui._yanllsama_recalc_in_progress = nil
@@ -2466,12 +3832,16 @@ function ReaderStatistics:getCurrentBookReadPages()
         GROUP BY page
         ORDER BY page;
     ]]
-    local conn = SQ3.open(getDbPath(self))
-    if not conn then return {} end
-    local stmt = conn:prepare(sql_stmt)
-    local res, nb = stmt:reset():bind(self.settings.max_sec, self.id_curr_book):resultset("i")
-    stmt:close()
-    conn:close()
+    local effective_max_sec = getEffectiveMaxSec(self)
+    local ok_db, res, nb = withDb(self, function(conn)
+        local stmt = conn:prepare(sql_stmt)
+        local r, n = stmt:reset():bind(effective_max_sec, self.id_curr_book):resultset("i")
+        stmt:close()
+        return r, n
+    end)
+    if not ok_db or not res or not nb then return {} end
+
+    local phys_limit = getActivePhysicalPages(self.ui and self.ui.doc_settings)
     local read_pages = {}
     local max_duration = 0
     local now_ts = os.time()
@@ -2479,10 +3849,12 @@ function ReaderStatistics:getCurrentBookReadPages()
         local page, duration, last_time = res[1][i], res[2][i], res[3][i]
         page = tonumber(page)
         duration = tonumber(duration) or 0
-        local delay = now_ts - (tonumber(last_time) or now_ts)
-        read_pages[page] = {duration, delay}
-        if duration > max_duration then
-            max_duration = duration
+        if page and (not phys_limit or (page >= 1 and page <= phys_limit)) then
+            local delay = now_ts - (tonumber(last_time) or now_ts)
+            read_pages[page] = {duration, delay}
+            if duration > max_duration then
+                max_duration = duration
+            end
         end
     end
     if max_duration > 0 then
@@ -2500,7 +3872,7 @@ function ReaderStatistics:getTimeForPages(pages)
     if self.settings.is_enabled and self.avg_time and self.avg_time == self.avg_time then
         local effective_pages = pages or 0
         local phys_pages = self.ui and getActivePhysicalPages(self.ui.doc_settings)
-        if phys_pages and not isPdfDocument(self.document) then
+        if phys_pages and not isFixedLayoutDocument(self.document) then
             local total_screens = self.document and self.document.getPageCount and self.document:getPageCount()
             local ratio = (total_screens and total_screens > 0) and (total_screens / phys_pages)
                 or (self.ui.doc_settings and self.ui.doc_settings:readSetting("yanllsama_screen_ratio"))
@@ -2530,12 +3902,12 @@ function ReaderStatistics:onToggleStatistics(enable)
             self:initData()
         end
         UIManager:show(InfoMessage:new{
-            text = _("Reading statistics enabled."),
+            text = L("Reading statistics enabled."),
             timeout = 2,
         })
     else
         UIManager:show(InfoMessage:new{
-            text = _("Reading statistics disabled."),
+            text = L("Reading statistics disabled."),
             timeout = 2,
         })
     end
@@ -2552,50 +3924,211 @@ end
         ReaderStatistics.addToMainMenu = function(self, menu_items)
             self:_yanllsama_orig_addToMainMenu(menu_items)
             if menu_items and menu_items.statistics and menu_items.statistics.sub_item_table then
-                local sync_menu_item = {
-                text = _("⚙️ Physical Page Sync"),
-                sub_item_table = (self.document and self.ui and self.ui.doc_settings) and {
+                local advanced_settings_items = {
                     {
-                        text = _("Active (On / Off)"),
+                        text = L("Full Layout Lock (Margins & Line Spacing)"),
                         checked_func = function()
-                            local state = self.ui.doc_settings:readSetting("yanllsama_sync_enabled")
-                            if state == nil then return true else return state end
+                            return isFullLayoutLockEnabled()
                         end,
                         callback = function()
-                            self:setPhysicalSyncActive(nil)
+                            saveGlobalSetting("yanllsama_pps_full_layout_lock", not isFullLayoutLockEnabled())
                         end,
-                        separator = false,
                     },
                     {
-                        text = _("🔒 Lock Font Size"),
+                        text = L("Page Edge Marker (Overlap Indicator)"),
                         checked_func = function()
-                            return isFontLocked(self.ui)
+                            return isOverlapMarkerEnabled()
                         end,
                         callback = function()
-                            self:setFontLockState(nil)
+                            self:applyOverlapMarkerPreference(not isOverlapMarkerEnabled())
                         end,
                         separator = true,
                     },
                     {
-                        text = _("Enter Page Count"),
+                        text = L("Setup Wizard on New Books"),
+                        checked_func = function()
+                            return isWizardEnabled()
+                        end,
                         callback = function()
-                            self:promptEnterPhysicalPages(false)
+                            saveGlobalSetting("yanllsama_pps_wizard_enabled", not isWizardEnabled())
                         end,
                     },
                     {
-                        text = _("Reset Settings"),
+                        text_func = function()
+                            local ms = getWizardMinScreens()
+                            if ms <= 0 then
+                                return L("Skip Short Books Under (Off)")
+                            end
+                            return string.format(L("Skip Short Books Under (%d screens)"), ms)
+                        end,
+                        enabled_func = function()
+                            return isWizardEnabled()
+                        end,
                         callback = function()
-                            self:promptResetPhysicalSettings()
+                            self:promptSetWizardMinScreens()
                         end,
                     },
-                } or {
                     {
-                        text = _("⚠️ Only available while reading a book."),
-                        callback = function() end
+                        text = L("Shared Book Page Memory"),
+                        checked_func = function()
+                            return isCatalogEnabled()
+                        end,
+                        callback = function()
+                            saveGlobalSetting("yanllsama_pps_catalog_enabled", not isCatalogEnabled())
+                        end,
+                        separator = true,
+                    },
+                    {
+                        text = L("Enable Calibration / Page Offset"),
+                        checked_func = function()
+                            return isCalibrationEnabled()
+                        end,
+                        callback = function()
+                            saveGlobalSetting("yanllsama_pps_enable_calibration", not isCalibrationEnabled())
+                            if self.view and type(self.view.refresh) == "function" then self.view:refresh() end
+                            UIManager:broadcastEvent(Event:new("UsePageLabelsUpdated"))
+                        end,
+                        separator = true,
+                    },
+                    {
+                        text = L("Daily Physical Page Goal"),
+                        checked_func = function()
+                            return isDailyGoalEnabled()
+                        end,
+                        callback = function()
+                            saveGlobalSetting("yanllsama_pps_daily_goal_enabled", not isDailyGoalEnabled())
+                        end,
+                    },
+                    {
+                        text_func = function()
+                            return string.format(L("Daily Goal Target (%d pages)"), getDailyGoalPages())
+                        end,
+                        enabled_func = function()
+                            return isDailyGoalEnabled()
+                        end,
+                        callback = function()
+                            self:promptSetDailyGoalPages()
+                        end,
+                    },
+                }
+
+                local sync_sub_items
+                if self.document and self.ui and self.ui.doc_settings then
+                    sync_sub_items = {
+                        {
+                            text = L("Active (On / Off)"),
+                            checked_func = function()
+                                local state = self.ui.doc_settings:readSetting("yanllsama_sync_enabled")
+                                if state == nil then return true else return state end
+                            end,
+                            callback = function()
+                                self:setPhysicalSyncActive(nil)
+                            end,
+                        },
+                        {
+                            text = L("🔒 Lock Font Size"),
+                            checked_func = function()
+                                return isFontLocked(self.ui)
+                            end,
+                            callback = function()
+                                self:setFontLockState(nil)
+                            end,
+                            separator = true,
+                        },
+                        {
+                            text = L("Enter Page Count"),
+                            callback = function()
+                                self:promptEnterPhysicalPages(false)
+                            end,
+                        },
+                        {
+                            text = L("Go to Physical Page"),
+                            enabled_func = function()
+                                return getActivePhysicalPages(self.ui and self.ui.doc_settings) ~= nil
+                            end,
+                            callback = function()
+                                self:promptGoToPhysicalPage()
+                            end,
+                        },
+                        {
+                            text = L("Status Summary"),
+                            callback = function()
+                                self:showStatusSummary()
+                            end,
+                        },
+                        {
+                            text = L("Chapter Lengths (Physical Pages)"),
+                            enabled_func = function()
+                                return getActivePhysicalPages(self.ui and self.ui.doc_settings) ~= nil
+                            end,
+                            callback = function()
+                                self:showChapterLengths()
+                            end,
+                            separator = true,
+                        },
+                        {
+                            text_func = function()
+                                local off = getActivePageOffset(self.ui and self.ui.doc_settings)
+                                if off ~= 0 then
+                                    return string.format(L("Calibration / Offset (%+d)"), off)
+                                end
+                                return L("Calibration / Offset")
+                            end,
+                            enabled_func = function()
+                                return isCalibrationEnabled() and getActivePhysicalPages(self.ui and self.ui.doc_settings) ~= nil
+                            end,
+                            sub_item_table = {
+                                {
+                                    text = L("Calibrate to Current Print Page"),
+                                    callback = function()
+                                        self:promptCalibrateCurrentPage()
+                                    end,
+                                },
+                                {
+                                    text = L("Manual Page Offset (+/-)"),
+                                    callback = function()
+                                        self:promptManualPageOffset()
+                                    end,
+                                },
+                                {
+                                    text = L("Reset Offset (0)"),
+                                    callback = function()
+                                        self:resetPageOffset()
+                                    end,
+                                },
+                            },
+                        },
+                        {
+                            text = L("Advanced Settings"),
+                            sub_item_table = advanced_settings_items,
+                            separator = true,
+                        },
+                        {
+                            text = L("Reset Settings"),
+                            callback = function()
+                                self:promptResetPhysicalSettings()
+                            end,
+                        },
                     }
-                },
-                separator = true,
-            }
+                else
+                    sync_sub_items = {
+                        {
+                            text = L("⚠️ Only available while reading a book."),
+                            callback = function() end,
+                            separator = true,
+                        },
+                        {
+                            text = L("Advanced Settings"),
+                            sub_item_table = advanced_settings_items,
+                        },
+                    }
+                end
+
+                local sync_menu_item = {
+                    text = L("⚙️ Physical Page Sync"),
+                    sub_item_table = sync_sub_items,
+                    separator = true,
+                }
 
                 local already_has_sync = false
                 for _, it in ipairs(menu_items.statistics.sub_item_table) do
@@ -2623,6 +4156,7 @@ local function initPatch()
     installTocHooks()
     installBottomMenuTab()
     installConfigCloseHook()
+    installDispatcherActions()
 
     -- 1. Check package.loaded
     local loaded_stats = package.loaded["plugins/statistics.koplugin/main"]
