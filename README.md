@@ -21,7 +21,7 @@ This repository now includes **two editions** so you can pick what fits your set
 
 ## Which Edition Should You Choose?
 
-| Feature | Lite Patch (`v3.12`) | Pro Plugin (`v4.0`) |
+| Feature | Lite Patch (`v3.10`) | Pro Plugin (`v4.0`) |
 | :--- | :---: | :---: |
 | Physical page sync & accurate reading time stats (Ninja Engine v4) | Yes | Yes |
 | Zero-second book open caching & cross-device ratio adaptation | Yes | Yes |
