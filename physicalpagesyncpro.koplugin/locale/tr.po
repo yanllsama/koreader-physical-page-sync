@@ -1,0 +1,658 @@
+# Physical Page Sync Pro — Turkish (tr) translation
+msgid ""
+msgstr ""
+"Project-Id-Version: Physical Page Sync Pro 1.8.2\n"
+"Language: tr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "⚙️ Physical Page Sync"
+msgstr "⚙️ Fiziksel Sayfa Eşitleme"
+
+msgid "Physical Page Sync Settings"
+msgstr "Fiziksel Sayfa Sayısı Pro"
+
+msgid "Active"
+msgstr "Aktif"
+
+msgid "Active (On / Off)"
+msgstr "Aktif (Açık / Kapalı)"
+
+msgid "On"
+msgstr "Açık"
+
+msgid "Off"
+msgstr "Kapalı"
+
+msgid "Lock Font Size"
+msgstr "Düzeni Kilitle"
+
+msgid "🔒 Lock Font Size"
+msgstr "🔒 Düzeni Kilitle"
+
+msgid "Enter Page Count"
+msgstr "Sayfa Sayısı Gir"
+
+msgid "Enter Page Count (%d)"
+msgstr "Sayfa Sayısı Gir (%d)"
+
+msgid "Enter"
+msgstr "Gir"
+
+msgid "Reset Settings"
+msgstr "Ayarları Sıfırla"
+
+msgid "Reset"
+msgstr "Sıfırla"
+
+msgid "Calculate & Save"
+msgstr "Hesapla ve Kaydet"
+
+msgid "Physical Page Count"
+msgstr "Fiziksel Sayfa Sayısı"
+
+msgid "Select Font Size"
+msgstr "Yazı Boyutu (Punto) Seçin"
+
+msgid "Save & Continue"
+msgstr "Kaydet ve Devam Et"
+
+msgid "Cancel"
+msgstr "İptal"
+
+msgid "Yes, Reset"
+msgstr "Evet, Sıfırla"
+
+msgid "Yes, Set Up"
+msgstr "Evet, Kur"
+
+msgid "Not Now"
+msgstr "Şimdi Değil"
+
+msgid "Don't Ask Again"
+msgstr "Bu Kitapta Sorma"
+
+msgid "Yes, Continue"
+msgstr "Evet, Devam Et"
+
+msgid "No, Adjust Font"
+msgstr "Hayır, Punto Seç"
+
+msgid "Would you like to set up Physical Page Sync for this book?"
+msgstr "Bu kitap için fiziksel sayfa eşitlemesi yapmak ister misiniz?"
+
+msgid "Have you set your preferred font size for this book?"
+msgstr "Bu kitap için yazı boyutunu (puntoyu) istediğiniz gibi ayarladınız mı?"
+
+msgid "Updating font size for physical page count. Please wait..."
+msgstr "Fiziksel sayfa sayısı için yazı boyutu güncelleniyor. Lütfen bekleyiniz..."
+
+msgid "Updating screen layout for physical page count. Please wait..."
+msgstr "Fiziksel sayfa sayısı için ekran düzeni güncelleniyor. Lütfen bekleyiniz..."
+
+msgid "Physical page ratio updated: %.2f screens/page"
+msgstr "Fiziksel sayfa oranı güncellendi: %.2f ekran/sayfa"
+
+msgid "Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."
+msgstr "Fiziksel Sayfa Eşitleme sadece akışkan kitaplar (EPUB vb.) içindir; sabit sayfalı dosyalar (PDF, CBZ, DJVU) desteklenmez."
+
+msgid "Please set the module to 'Active' first."
+msgstr "Lütfen önce modülü 'Aktif' konuma getirin."
+
+msgid ""
+"🔒 Font size locked! (Physical page sync active)\n"
+"Unlock Font Size to change."
+msgstr ""
+"🔒 Düzen kilitli! (Fiziksel sayfa eşitleme aktif)\n"
+"Değiştirmek için Düzen Kilidini kapatın."
+
+msgid ""
+"🔒 Font size is locked!\n"
+"Unlock 'Lock Font Size' first to enter or refresh page count."
+msgstr ""
+"🔒 Düzen kilidi aktif!\n"
+"Yeni sayfa sayısı girmek veya yenilemek için önce Düzen Kilidini kapatın."
+
+msgid ""
+"Font Size Locked!\n"
+"Physical page layout protected against accidental changes."
+msgstr ""
+"Düzen Kilitlendi!\n"
+"Fiziksel sayfa düzeni yanlışlıkla değişmeye karşı korundu."
+
+msgid ""
+"Font Size Unlocked.\n"
+"You can now change font size or enter a new page count."
+msgstr ""
+"Düzen Kilidi Açıldı.\n"
+"Artık düzeni değiştirebilir veya yeni sayfa sayısı girebilirsiniz."
+
+msgid ""
+"Fixed pages locked!\n"
+"Ratio: %.2f taps per page.\n"
+"Font auto-locked."
+msgstr ""
+"Fiziksel sayfalar eşitlendi!\n"
+"Oran: sayfa başına %.2f ekran.\n"
+"Düzen otomatik kilitlendi."
+
+msgid ""
+"Module Disabled.\n"
+"Reverted to original settings."
+msgstr ""
+"Modül Kapatıldı.\n"
+"Orijinal ayarlara dönüldü."
+
+msgid ""
+"Module Enabled.\n"
+"Physical page sync restored."
+msgstr ""
+"Modül Açıldı.\n"
+"Fiziksel sayfa eşitlemesi geri yüklendi."
+
+msgid ""
+"Module Enabled.\n"
+"Enter physical page count to sync."
+msgstr ""
+"Modül Açıldı.\n"
+"Eşitlemek için sayfa sayısını girin."
+
+msgid ""
+"All physical page settings for this book will be cleared and KOReader defaults restored.\n"
+"\n"
+"Are you sure?"
+msgstr ""
+"Bu kitap için tüm fiziksel sayfa ayarları silinecek ve KOReader varsayılanlarına dönülecek.\n"
+"\n"
+"Emin misiniz?"
+
+msgid "Everything reset!"
+msgstr "Tüm ayarlar sıfırlandı!"
+
+msgid "⚠️ Only available while reading a book."
+msgstr "⚠️ Sadece kitap okurken kullanılabilir."
+
+msgid "Reading statistics enabled."
+msgstr "Okuma istatistikleri açıldı."
+
+msgid "Reading statistics disabled."
+msgstr "Okuma istatistikleri kapatıldı."
+
+msgid "%.2f screens/page"
+msgstr "%.2f ekran/sayfa"
+
+msgid "%d / %d p. (%d%%)"
+msgstr "%d / %d sf. (%d%%)"
+
+msgid "%d p. (%d–%d) · %s"
+msgstr "%d sf. (%d–%d) · %s"
+
+msgid "%d p. · %s"
+msgstr "%d sf. · %s"
+
+msgid "%s/page · %d p./hr"
+msgstr "%s/sayfa · %d sf./saat"
+
+msgid "Advanced Settings"
+msgstr "Gelişmiş Ayarlar"
+
+msgid "Apply %d Pages"
+msgstr "%d Sayfayı Uygula"
+
+msgid ""
+"Book metadata lists %d pages.\n"
+"Would you like to set up Physical Page Sync with this count?"
+msgstr ""
+"Kitap bilgisinde %d sayfa kayıtlı bulundu.\n"
+"Fiziksel sayfa eşitlemesini bu sayıyla kurmak ister misiniz?"
+
+msgid "Calibrate"
+msgstr "Kalibre Et"
+
+msgid "Calibrate to Current Print Page"
+msgstr "Bulunduğum Basılı Sayfaya Eşitle"
+
+msgid "Calibration / Offset"
+msgstr "Kalibrasyon / Sayfa Ofseti"
+
+msgid "Calibration / Offset (%+d)"
+msgstr "Kalibrasyon / Sayfa Ofseti (%+d)"
+
+msgid "Calibration Offset"
+msgstr "Kalibrasyon Ofseti"
+
+msgid "Calibration offset reset to 0."
+msgstr "Kalibrasyon ofseti 0 olarak sıfırlandı."
+
+msgid "Calibration saved! Offset: %+d pages."
+msgstr "Kalibrasyon kaydedildi! Ofset: %+d sayfa."
+
+msgid "Chapter Lengths (Physical Pages)"
+msgstr "Bölüm Uzunlukları (Fiziksel Sayfa)"
+
+msgid "Current Page in Print Book"
+msgstr "Basılı Kitaptaki Güncel Sayfa"
+
+msgid "Current Physical Page"
+msgstr "Mevcut Fiziksel Sayfa"
+
+msgid "Daily Goal Target (%d pages)"
+msgstr "Günlük Hedef (%d sayfa)"
+
+msgid "Daily Physical Page Goal"
+msgstr "Günlük Fiziksel Sayfa Hedefi"
+
+msgid "Display layout changed. Physical page ratio automatically updated: %.2f screens/page"
+msgstr "Ekran düzeni değişti. Fiziksel sayfa oranı otomatik güncellendi: %.2f ekran/sayfa"
+
+msgid "Enable Calibration / Page Offset"
+msgstr "Kalibrasyon / Sayfa Ofsetini Etkinleştir"
+
+msgid "Enter Different Count"
+msgstr "Farklı Sayı Gir"
+
+msgid "Enter Manually"
+msgstr "Elle Gir"
+
+msgid "Enter a physical page count first to use this feature."
+msgstr "Bu özelliği kullanmak için önce fiziksel sayfa sayısını girin."
+
+msgid "Font Size Lock"
+msgstr "Düzen Kilidi"
+
+msgid ""
+"Found %d previously recorded pages for this book (from %d total pages).\n"
+"\n"
+"Would you like to proportionally convert old statistics to the new %d physical page layout?"
+msgstr ""
+"Bu kitap için önceden kaydedilmiş %d sayfa bulundu (toplam %d sayfadan).\n"
+"\n"
+"Eski istatistikleri yeni %d fiziksel sayfa düzenine orantılayarak dönüştürmek ister misiniz?"
+
+msgid ""
+"Found saved page count (%d pages) for this book in Book Memory.\n"
+"Would you like to apply it now?"
+msgstr ""
+"Ortak Kitap Hafızasında bu kitap için %d sayfa kayıtlı bulundu.\n"
+"Şimdi uygulamak ister misiniz?"
+
+msgid "Full Layout"
+msgstr "Tam Düzen"
+
+msgid "Full Layout Lock (Margins & Line Spacing)"
+msgstr "Tam Düzen Kilidi (Kenar Boşluğu ve Satır Aralığı)"
+
+msgid "Go"
+msgstr "Git"
+
+msgid "Go to Physical Page"
+msgstr "Fiziksel Sayfaya Git"
+
+msgid "Keep As Is"
+msgstr "Olduğu Gibi Kalsın"
+
+msgid "Locked"
+msgstr "Kilitli"
+
+msgid "Locked (%.1f pt)"
+msgstr "Kilitli (%.1f pt)"
+
+msgid "Manual Page Offset (+/-)"
+msgstr "Manuel Sayfa Ofseti (+/-)"
+
+msgid "No Table of Contents found for this book."
+msgstr "Bu kitapta İçindekiler tablosu bulunamadı."
+
+msgid "Old statistics converted to physical page layout!"
+msgstr "Eski istatistikler fiziksel sayfa düzenine dönüştürüldü!"
+
+msgid "On (Not configured)"
+msgstr "Açık (Ayarlanmadı)"
+
+msgid "On (Publisher Page Map)"
+msgstr "Açık (Yayınevi Sayfa Haritası)"
+
+msgid "On (Synced)"
+msgstr "Açık (Eşitlendi)"
+
+msgid "Open"
+msgstr "Aç"
+
+msgid "Page Edge Marker (Overlap Indicator)"
+msgstr "Sayfa Kenar İşaretçisi"
+
+msgid "Physical / Screen Pages"
+msgstr "Fiziksel / Ekran Sayfası"
+
+msgid "Physical Page Sync Summary"
+msgstr "Fiziksel Sayfa Durum Özeti"
+
+msgid "Physical Page Sync: Enter Page Count"
+msgstr "Fiziksel Sayfa: Sayfa Sayısı Gir"
+
+msgid "Physical Page Sync: Go to Physical Page"
+msgstr "Fiziksel Sayfa: Sayfaya Git"
+
+msgid "Physical Page Sync: Status Summary"
+msgstr "Fiziksel Sayfa: Durum Özeti"
+
+msgid "Physical Page Sync: Toggle Font Lock"
+msgstr "Fiziksel Sayfa: Düzen Kilidini Aç/Kapat"
+
+msgid "Reading Speed"
+msgstr "Okuma Hızı"
+
+msgid "Remaining Pages & Time"
+msgstr "Kalan Sayfa ve Süre"
+
+msgid "Reset Offset (0)"
+msgstr "Ofseti Sıfırla (0)"
+
+msgid "Save"
+msgstr "Kaydet"
+
+msgid "Screen Ratio"
+msgstr "Ekran Oranı"
+
+msgid "Setup Wizard on New Books"
+msgstr "Yeni Kitaplarda Kurulum Sihirbazı"
+
+msgid "Shared Book Page Memory"
+msgstr "Ortak Kitap Sayfa Hafızası"
+
+msgid "Show"
+msgstr "Göster"
+
+msgid "Skip Short Books Under (%d screens)"
+msgstr "Kısa Kitapları Atla (%d ekran altı)"
+
+msgid "Skip Short Books Under (Off)"
+msgstr "Kısa Kitapları Atla (Kapalı)"
+
+msgid "Skip Short Books Under (Screens)"
+msgstr "Kısa Kitap Eşiği (Ekran)"
+
+msgid "Status Summary"
+msgstr "Durum Özeti"
+
+msgid "Sync Status"
+msgstr "Eşitleme Durumu"
+
+msgid ""
+"This EPUB already includes the publisher's real page numbers (%d pages).\n"
+"How would you like to sync?"
+msgstr ""
+"Bu EPUB dosyasında yayınevinin gerçek basılı sayfa numaraları (%d sayfa) zaten gömülü.\n"
+"Nasıl eşitlemek istersiniz?"
+
+msgid "Unlocked"
+msgstr "Kilit Açık"
+
+msgid "Use %d Pages"
+msgstr "%d Sayfayı Kullan"
+
+msgid "Use Embedded Pages (%d)"
+msgstr "Gömülü Sayfaları Kullan (%d)"
+
+msgid "Yes, Convert"
+msgstr "Evet, Dönüştür"
+
+msgid "🎉 Daily goal reached! You have read %d / %d physical pages today."
+msgstr "🎉 Günlük hedefe ulaştınız! Bugün %d / %d fiziksel sayfa okudunuz."
+
+msgid ""
+"🔒 Page layout is locked! (Full Layout Lock active)\n"
+"Unlock Font Size or disable Full Layout Lock to change."
+msgstr ""
+"🔒 Sayfa düzeni kilitli! (Tam Düzen Kilidi aktif)\n"
+"Değiştirmek için Düzen Kilidini veya Tam Düzen Kilidini kapatın."
+
+msgid "Ch. %d/%d · %s"
+msgstr "Böl. %d/%d · %s"
+
+msgid "Ch. %d/%d · %d%%"
+msgstr "Böl. %d/%d · %%%d"
+
+msgid "~%d days (%s)"
+msgstr "~%d gün (%s)"
+
+msgid "%d%% faster than your average"
+msgstr "Ortalamandan %%%d daha hızlı"
+
+msgid "%d%% slower than your average"
+msgstr "Ortalamandan %%%d daha yavaş"
+
+msgid "Same as your library average"
+msgstr "Kütüphane ortalamanla aynı"
+
+msgid "Book Finish Goal (Days, 0 = Off)"
+msgstr "Kitap Bitirme Hedefi (Gün, 0 = Kapalı)"
+
+msgid "Book finish goal disabled."
+msgstr "Kitap bitirme hedefi kapatıldı."
+
+msgid "Book goal set: %d days (~%d p./day)."
+msgstr "Kitap hedefi ayarlandı: %d gün (~%d sf./gün)."
+
+msgid "Estimated Finish Date"
+msgstr "Tahmini Bitiş Tarihi"
+
+msgid "Speed vs. Library"
+msgstr "Kütüphane Ortalamasına Göre Hız"
+
+msgid "Book Finish Goal"
+msgstr "Kitap Bitirme Hedefi"
+
+msgid "Book Finish Goal (%d days)"
+msgstr "Kitap Bitirme Hedefi (%d gün)"
+
+msgid "%d p./day · %d d left"
+msgstr "%d sf./gün · %d gün kaldı"
+
+msgid ""
+"Session Summary\n"
+"%d pages · %s · Avg %s/page"
+msgstr ""
+"Oturum Özeti\n"
+"%d sayfa · %s · Ort. %s/sf."
+
+msgid "Smart Idle Screen Filter"
+msgstr "Akıllı Dalgınlık Ekran Koruması"
+
+msgid "End-of-Session Summary Card"
+msgstr "Oturum Sonu Mini Özet Kartı"
+
+msgid "Advanced Options"
+msgstr "Gelişmiş Seçenekler"
+
+msgid "Shown"
+msgstr "Açık"
+
+msgid "Hidden"
+msgstr "Kapalı"
+
+msgid "Modern Bottom Menu Style"
+msgstr "Modern Alt Menü Tasarımı (Tüm Sekmeler)"
+
+msgid "Soft Color Accents (Color Screens)"
+msgstr "Soft Renklendirme (Renkli Ekranlar)"
+
+msgid "Chapter Ticks on Navigation Bar"
+msgstr "Navigasyon Şeridinde Bölüm Çentikleri"
+
+msgid "Page Navigation Strip"
+msgstr "Alt Menüde Navigasyon Şeridi"
+
+msgid "Skip Short Books Under"
+msgstr "Kısa Kitap Eşiği (Ekran)"
+
+msgid "Daily Goal Target"
+msgstr "Günlük Hedef (Sayfa)"
+
+msgid "Loading page preview..."
+msgstr "Sayfa önizlemesi yükleniyor..."
+
+msgid "Page %d / %d (%d%%)"
+msgstr "Sayfa %d / %d (%%%d)"
+
+msgid "Page %d / %d"
+msgstr "Sayfa %d / %d"
+
+msgid "Book Finish Goal Days"
+msgstr "Hedef Süre (Gün)"
+
+msgid "🔒 Disable Lock Layout first before resetting settings."
+msgstr "🔒 Ayarları sıfırlamak için önce Düzen Kilidini devre dışı bırakın."
+
+msgid "p./hr"
+msgstr "s./saat"
+
+msgid "Welcome to Physical Page Sync Pro"
+msgstr "Physical Page Sync Pro'ya Hoş Geldiniz"
+
+msgid "Sync your e-reader pages with the real printed book for accurate reading speed, page numbers, and goals."
+msgstr "Doğru okuma hızı, gerçek sayfa numaraları ve hedefler için e-kitabınızı basılı kitapla eşleştirin."
+
+msgid "Start Setup Wizard"
+msgstr "Kurulum Sihirbazını Başlat"
+
+msgid "Start"
+msgstr "Başlat"
+
+msgid "Choose Page Count Method"
+msgstr "Sayfa Sayısı Yöntemini Seçin"
+
+msgid "How would you like to enter the physical page count for this book?"
+msgstr "Bu kitabın fiziksel sayfa sayısını nasıl girmek istersiniz?"
+
+msgid "Fetch Online"
+msgstr "İnternetten Çek"
+
+msgid "Back"
+msgstr "Geri"
+
+msgid "Searching online for page count..."
+msgstr "Sayfa sayısı internette aranıyor..."
+
+msgid "Book title not found in metadata."
+msgstr "Kitap başlığı meta veride bulunamadı."
+
+msgid "No internet connection. Please connect to Wi-Fi and try again."
+msgstr "İnternet bağlantısı yok. Wi-Fi'ye bağlanıp tekrar deneyin."
+
+msgid "Could not fetch page count online: %s"
+msgstr "İnternetten sayfa sayısı çekilemedi: %s"
+
+msgid "No matching edition found online for \"%s\"."
+msgstr "\"%s\" için internette eşleşen baskı bulunamadı."
+
+msgid "Select Edition"
+msgstr "Baskı Seçin"
+
+msgid "%d pages — %s"
+msgstr "%d sayfa — %s"
+
+msgid "Confirm Page Count"
+msgstr "Sayfa Sayısını Onayla"
+
+msgid "Confirm"
+msgstr "Onayla"
+
+msgid "Reading Session Complete"
+msgstr "Okuma Oturumu Tamamlandı"
+
+msgid "Pages Read"
+msgstr "Okunan Sayfa"
+
+msgid "Duration"
+msgstr "Süre"
+
+msgid "Avg. Pace"
+msgstr "Ort. Hız"
+
+msgid "Book Progress"
+msgstr "Kitap İlerlemesi"
+
+msgid "%s/page"
+msgstr "%s/sayfa"
+
+msgid "Pause Statistics"
+msgstr "İstatistikleri Duraklat"
+
+msgid "Paused"
+msgstr "Duraklatıldı"
+
+msgid "Recording"
+msgstr "Kaydediliyor"
+
+msgid "Statistics Paused"
+msgstr "İstatistikler Duraklatıldı"
+
+msgid ""
+"Statistics have been paused for 1 minute.\n"
+"Would you like to resume recording statistics?"
+msgstr ""
+"İstatistikler 1 dakikadır duraklatılmış durumda.\n"
+"İstatistik kaydı tekrar başlasın mı?"
+
+msgid "Yes, Resume"
+msgstr "Evet, Başlat"
+
+msgid "No, Keep Paused"
+msgstr "Hayır, Duraklatılmış Kalsın"
+
+msgid "Statistics recording resumed."
+msgstr "İstatistik kaydı tekrar başlatıldı."
+
+msgid "Set Physical Page Count"
+msgstr "Fiziksel Sayfa Sayısı Ayarla"
+
+msgid "Physical Page Count (%d)"
+msgstr "Fiziksel Sayfa Sayısı (%d)"
+
+msgid "Saved %d physical pages. Ratio will auto-sync when you open the book."
+msgstr "%d fiziksel sayfa kaydedildi. Kitabı açtığınızda oran otomatik eşitlenecek."
+
+msgid "Page View"
+msgstr "Sayfa"
+
+msgid "3-Page Grid"
+msgstr "3'lü"
+
+msgid "Chapters"
+msgstr "Bölümler"
+
+msgid "Page %d"
+msgstr "Sayfa %d"
+
+msgid "No chapters found in this book."
+msgstr "Bu kitapta bölüm bulunamadı."
+
+msgid "No bookmarks or highlights yet."
+msgstr "Henüz yer imi veya vurgu yok."
+
+msgid "Notes"
+msgstr "Notlar"
+
+msgid "No notes in this book yet."
+msgstr "Bu kitapta henüz not yok."
+
+msgid "Chapter Lengths"
+msgstr "Bölüm Uzunlukları"
+
+msgid "p."
+msgstr "syf."
+
+msgid "Accent Color"
+msgstr "Tema Rengi"
+
+
+msgid "Legacy Physical Page Sync patch detected and automatically deactivated:\n\n• %s\n\nRestart KOReader now to apply Physical Page Sync Pro cleanly?"
+msgstr "Eski Physical Page Sync yaması tespit edildi ve otomatik olarak devre dışı bırakıldı:\n\n• %s\n\nPhysical Page Sync Pro eklentisinin temiz çalışması için KOReader şimdi yeniden başlatılsın mı?"
+
+msgid "Restart KOReader"
+msgstr "KOReader'ı Yeniden Başlat"
+
+msgid "Later"
+msgstr "Sonra"

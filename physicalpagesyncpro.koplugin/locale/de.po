@@ -1,0 +1,658 @@
+# Physical Page Sync Pro — German (de) translation
+msgid ""
+msgstr ""
+"Project-Id-Version: Physical Page Sync Pro 1.8.2\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "⚙️ Physical Page Sync"
+msgstr "⚙️ Physische Seitensync"
+
+msgid "Physical Page Sync Settings"
+msgstr "Physische Seiten-Sync Pro"
+
+msgid "Active"
+msgstr "Aktiv"
+
+msgid "Active (On / Off)"
+msgstr "Aktiv (Ein / Aus)"
+
+msgid "On"
+msgstr "Ein"
+
+msgid "Off"
+msgstr "Aus"
+
+msgid "Lock Font Size"
+msgstr "Schriftgröße sperren"
+
+msgid "🔒 Lock Font Size"
+msgstr "🔒 Schriftgröße sperren"
+
+msgid "Enter Page Count"
+msgstr "Seitenzahl eingeben"
+
+msgid "Enter Page Count (%d)"
+msgstr "Seitenzahl eingeben (%d)"
+
+msgid "Enter"
+msgstr "Eingeben"
+
+msgid "Reset Settings"
+msgstr "Zurücksetzen"
+
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+msgid "Calculate & Save"
+msgstr "Berechnen & Speichern"
+
+msgid "Physical Page Count"
+msgstr "Physische Seitenzahl"
+
+msgid "Select Font Size"
+msgstr "Schriftgröße wählen"
+
+msgid "Save & Continue"
+msgstr "Speichern & Weiter"
+
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgid "Yes, Reset"
+msgstr "Ja, Zurücksetzen"
+
+msgid "Yes, Set Up"
+msgstr "Ja, Einrichten"
+
+msgid "Not Now"
+msgstr "Später"
+
+msgid "Don't Ask Again"
+msgstr "Nicht mehr fragen"
+
+msgid "Yes, Continue"
+msgstr "Ja, Weiter"
+
+msgid "No, Adjust Font"
+msgstr "Nein, Schrift wählen"
+
+msgid "Would you like to set up Physical Page Sync for this book?"
+msgstr "Möchtest du die physische Seitensynchronisierung für dieses Buch einrichten?"
+
+msgid "Have you set your preferred font size for this book?"
+msgstr "Hast du deine gewünschte Schriftgröße für dieses Buch bereits eingestellt?"
+
+msgid "Updating font size for physical page count. Please wait..."
+msgstr "Schriftgröße für physische Seitenzahl wird aktualisiert. Bitte warten..."
+
+msgid "Updating screen layout for physical page count. Please wait..."
+msgstr "Bildschirmlayout für physische Seitenzahl wird aktualisiert. Bitte warten..."
+
+msgid "Physical page ratio updated: %.2f screens/page"
+msgstr "Physisches Seitenverhältnis aktualisiert: %.2f Bildschirme/Seite"
+
+msgid "Physical Page Sync is only for reflowable books (EPUB, etc.), not fixed-layout files (PDF, CBZ, DJVU)."
+msgstr "Physische Seitensynchronisierung ist nur für fließende Bücher (EPUB usw.), nicht für Dateien mit festem Layout (PDF, CBZ, DJVU)."
+
+msgid "Please set the module to 'Active' first."
+msgstr "Bitte aktiviere zuerst das Modul."
+
+msgid ""
+"🔒 Font size locked! (Physical page sync active)\n"
+"Unlock Font Size to change."
+msgstr ""
+"🔒 Schriftgröße gesperrt! (Seitensync aktiv)\n"
+"Zum Ändern zuerst entsperren."
+
+msgid ""
+"🔒 Font size is locked!\n"
+"Unlock 'Lock Font Size' first to enter or refresh page count."
+msgstr ""
+"🔒 Schriftgröße ist gesperrt!\n"
+"Entsperre zuerst die Schriftgröße, um die Seitenzahl einzugeben."
+
+msgid ""
+"Font Size Locked!\n"
+"Physical page layout protected against accidental changes."
+msgstr ""
+"Schriftgröße gesperrt!\n"
+"Physisches Seitenlayout vor versehentlichen Änderungen geschützt."
+
+msgid ""
+"Font Size Unlocked.\n"
+"You can now change font size or enter a new page count."
+msgstr ""
+"Schriftgröße entsperrt.\n"
+"Du kannst jetzt die Schriftgröße ändern oder eine neue Seitenzahl eingeben."
+
+msgid ""
+"Fixed pages locked!\n"
+"Ratio: %.2f taps per page.\n"
+"Font auto-locked."
+msgstr ""
+"Physische Seiten gesperrt!\n"
+"Verhältnis: %.2f Bildschirme pro Seite.\n"
+"Schrift automatisch gesperrt."
+
+msgid ""
+"Module Disabled.\n"
+"Reverted to original settings."
+msgstr ""
+"Modul deaktiviert.\n"
+"Ursprüngliche Einstellungen wiederhergestellt."
+
+msgid ""
+"Module Enabled.\n"
+"Physical page sync restored."
+msgstr ""
+"Modul aktiviert.\n"
+"Physische Seitensynchronisierung wiederhergestellt."
+
+msgid ""
+"Module Enabled.\n"
+"Enter physical page count to sync."
+msgstr ""
+"Modul aktiviert.\n"
+"Gib die physische Seitenzahl zum Synchronisieren ein."
+
+msgid ""
+"All physical page settings for this book will be cleared and KOReader defaults restored.\n"
+"\n"
+"Are you sure?"
+msgstr ""
+"Alle physischen Seiteneinstellungen für dieses Buch werden gelöscht und die Standardwerte wiederhergestellt.\n"
+"\n"
+"Bist du sicher?"
+
+msgid "Everything reset!"
+msgstr "Alles zurückgesetzt!"
+
+msgid "⚠️ Only available while reading a book."
+msgstr "⚠️ Nur beim Lesen eines Buches verfügbar."
+
+msgid "Reading statistics enabled."
+msgstr "Lesestatistik aktiviert."
+
+msgid "Reading statistics disabled."
+msgstr "Lesestatistik deaktiviert."
+
+msgid "%.2f screens/page"
+msgstr "%.2f Bildschirme/Seite"
+
+msgid "%d / %d p. (%d%%)"
+msgstr "%d / %d S. (%d%%)"
+
+msgid "%d p. (%d–%d) · %s"
+msgstr "%d S. (%d–%d) · %s"
+
+msgid "%d p. · %s"
+msgstr "%d S. · %s"
+
+msgid "%s/page · %d p./hr"
+msgstr "%s/Seite · %d S./Std."
+
+msgid "Advanced Settings"
+msgstr "Erweiterte Einstellungen"
+
+msgid "Apply %d Pages"
+msgstr "%d Seiten anwenden"
+
+msgid ""
+"Book metadata lists %d pages.\n"
+"Would you like to set up Physical Page Sync with this count?"
+msgstr ""
+"Die Buch-Metadaten geben %d Seiten an.\n"
+"Möchtest du die physische Seitensynchronisierung damit einrichten?"
+
+msgid "Calibrate"
+msgstr "Kalibrieren"
+
+msgid "Calibrate to Current Print Page"
+msgstr "Auf aktuelle Druckseite kalibrieren"
+
+msgid "Calibration / Offset"
+msgstr "Kalibrierung / Versatz"
+
+msgid "Calibration / Offset (%+d)"
+msgstr "Kalibrierung / Versatz (%+d)"
+
+msgid "Calibration Offset"
+msgstr "Kalibrierungsversatz"
+
+msgid "Calibration offset reset to 0."
+msgstr "Kalibrierungsversatz auf 0 zurückgesetzt."
+
+msgid "Calibration saved! Offset: %+d pages."
+msgstr "Kalibrierung gespeichert! Versatz: %+d Seiten."
+
+msgid "Chapter Lengths (Physical Pages)"
+msgstr "Kapitellängen (Physische Seiten)"
+
+msgid "Current Page in Print Book"
+msgstr "Aktuelle Seite im gedruckten Buch"
+
+msgid "Current Physical Page"
+msgstr "Aktuelle physische Seite"
+
+msgid "Daily Goal Target (%d pages)"
+msgstr "Tagesziel (%d Seiten)"
+
+msgid "Daily Physical Page Goal"
+msgstr "Tägliches Seitenziel (Physisch)"
+
+msgid "Display layout changed. Physical page ratio automatically updated: %.2f screens/page"
+msgstr "Anzeigelayout geändert. Verhältnis automatisch aktualisiert: %.2f Bildschirme/Seite"
+
+msgid "Enable Calibration / Page Offset"
+msgstr "Kalibrierung / Seitenversatz aktivieren"
+
+msgid "Enter Different Count"
+msgstr "Andere Zahl eingeben"
+
+msgid "Enter Manually"
+msgstr "Manuell eingeben"
+
+msgid "Enter a physical page count first to use this feature."
+msgstr "Gib zuerst eine physische Seitenzahl ein, um diese Funktion zu nutzen."
+
+msgid "Font Size Lock"
+msgstr "Schriftgrößensperre"
+
+msgid ""
+"Found %d previously recorded pages for this book (from %d total pages).\n"
+"\n"
+"Would you like to proportionally convert old statistics to the new %d physical page layout?"
+msgstr ""
+"%d zuvor erfasste Seiten gefunden (von %d Gesamtseiten).\n"
+"\n"
+"Möchtest du die alten Statistiken proportional auf %d physische Seiten umrechnen?"
+
+msgid ""
+"Found saved page count (%d pages) for this book in Book Memory.\n"
+"Would you like to apply it now?"
+msgstr ""
+"Gespeicherte Seitenzahl (%d Seiten) im Buchspeicher gefunden.\n"
+"Jetzt anwenden?"
+
+msgid "Full Layout"
+msgstr "Vollständiges Layout"
+
+msgid "Full Layout Lock (Margins & Line Spacing)"
+msgstr "Volle Layoutsperre (Ränder & Zeilenabstand)"
+
+msgid "Go"
+msgstr "Gehe zu"
+
+msgid "Go to Physical Page"
+msgstr "Zur physischen Seite gehen"
+
+msgid "Keep As Is"
+msgstr "Beibehalten"
+
+msgid "Locked"
+msgstr "Gesperrt"
+
+msgid "Locked (%.1f pt)"
+msgstr "Gesperrt (%.1f pt)"
+
+msgid "Manual Page Offset (+/-)"
+msgstr "Manueller Seitenversatz (+/-)"
+
+msgid "No Table of Contents found for this book."
+msgstr "Kein Inhaltsverzeichnis gefunden."
+
+msgid "Old statistics converted to physical page layout!"
+msgstr "Alte Statistiken auf physische Seiten umgerechnet!"
+
+msgid "On (Not configured)"
+msgstr "Ein (Nicht eingerichtet)"
+
+msgid "On (Publisher Page Map)"
+msgstr "Ein (Verlags-Seitenzahlen)"
+
+msgid "On (Synced)"
+msgstr "Ein (Synchronisiert)"
+
+msgid "Open"
+msgstr "Öffnen"
+
+msgid "Page Edge Marker (Overlap Indicator)"
+msgstr "Seitenrand-Markierung"
+
+msgid "Physical / Screen Pages"
+msgstr "Physische / Bildschirmseiten"
+
+msgid "Physical Page Sync Summary"
+msgstr "Übersicht Physische Seitensync"
+
+msgid "Physical Page Sync: Enter Page Count"
+msgstr "Physische Seiten: Seitenzahl eingeben"
+
+msgid "Physical Page Sync: Go to Physical Page"
+msgstr "Physische Seiten: Zur Seite gehen"
+
+msgid "Physical Page Sync: Status Summary"
+msgstr "Physische Seiten: Statusübersicht"
+
+msgid "Physical Page Sync: Toggle Font Lock"
+msgstr "Physische Seiten: Schriftsperre umschalten"
+
+msgid "Reading Speed"
+msgstr "Lesegeschwindigkeit"
+
+msgid "Remaining Pages & Time"
+msgstr "Verbleibende Seiten & Zeit"
+
+msgid "Reset Offset (0)"
+msgstr "Versatz zurücksetzen (0)"
+
+msgid "Save"
+msgstr "Speichern"
+
+msgid "Screen Ratio"
+msgstr "Bildschirmverhältnis"
+
+msgid "Setup Wizard on New Books"
+msgstr "Einrichtungsassistent bei neuen Büchern"
+
+msgid "Shared Book Page Memory"
+msgstr "Gemeinsamer Buchseitenspeicher"
+
+msgid "Show"
+msgstr "Anzeigen"
+
+msgid "Skip Short Books Under (%d screens)"
+msgstr "Kurze Bücher überspringen (<%d Bildschirme)"
+
+msgid "Skip Short Books Under (Off)"
+msgstr "Kurze Bücher überspringen (Aus)"
+
+msgid "Skip Short Books Under (Screens)"
+msgstr "Kurze Bücher überspringen (Bildschirme)"
+
+msgid "Status Summary"
+msgstr "Statusübersicht"
+
+msgid "Sync Status"
+msgstr "Sync-Status"
+
+msgid ""
+"This EPUB already includes the publisher's real page numbers (%d pages).\n"
+"How would you like to sync?"
+msgstr ""
+"Dieses EPUB enthält bereits echte Verlagsseitenzahlen (%d Seiten).\n"
+"Wie möchtest du synchronisieren?"
+
+msgid "Unlocked"
+msgstr "Entsperrt"
+
+msgid "Use %d Pages"
+msgstr "%d Seiten verwenden"
+
+msgid "Use Embedded Pages (%d)"
+msgstr "Eingebettete Seiten nutzen (%d)"
+
+msgid "Yes, Convert"
+msgstr "Ja, umrechnen"
+
+msgid "🎉 Daily goal reached! You have read %d / %d physical pages today."
+msgstr "🎉 Tagesziel erreicht! Du hast heute %d / %d physische Seiten gelesen."
+
+msgid ""
+"🔒 Page layout is locked! (Full Layout Lock active)\n"
+"Unlock Font Size or disable Full Layout Lock to change."
+msgstr ""
+"🔒 Seitenlayout ist gesperrt! (Volle Layoutsperre aktiv)\n"
+"Entsperre die Schriftgröße oder deaktiviere die Layoutsperre."
+
+msgid "Ch. %d/%d · %s"
+msgstr "Kap. %d/%d · %s"
+
+msgid "Ch. %d/%d · %d%%"
+msgstr "Kap. %d/%d · %d%%"
+
+msgid "~%d days (%s)"
+msgstr "~%d Tage (%s)"
+
+msgid "%d%% faster than your average"
+msgstr "%d%% schneller als dein Schnitt"
+
+msgid "%d%% slower than your average"
+msgstr "%d%% langsamer als dein Schnitt"
+
+msgid "Same as your library average"
+msgstr "Wie dein Bibliotheksdurchschnitt"
+
+msgid "Book Finish Goal (Days, 0 = Off)"
+msgstr "Buch-Leseziel (Tage, 0 = Aus)"
+
+msgid "Book finish goal disabled."
+msgstr "Buch-Leseziel deaktiviert."
+
+msgid "Book goal set: %d days (~%d p./day)."
+msgstr "Buchziel gesetzt: %d Tage (~%d S./Tag)."
+
+msgid "Estimated Finish Date"
+msgstr "Voraussichtliches Ende"
+
+msgid "Speed vs. Library"
+msgstr "Tempo vs. Bibliothek"
+
+msgid "Book Finish Goal"
+msgstr "Buch-Leseziel"
+
+msgid "Book Finish Goal (%d days)"
+msgstr "Buch-Leseziel (%d Tage)"
+
+msgid "%d p./day · %d d left"
+msgstr "%d S./Tag · noch %d T"
+
+msgid ""
+"Session Summary\n"
+"%d pages · %s · Avg %s/page"
+msgstr ""
+"Sitzungsübersicht\n"
+"%d Seiten · %s · Ø %s/S."
+
+msgid "Smart Idle Screen Filter"
+msgstr "Intelligenter Leerlauf-Filter"
+
+msgid "End-of-Session Summary Card"
+msgstr "Sitzungszusammenfassung beim Schließen"
+
+msgid "Advanced Options"
+msgstr "Erweiterte Optionen"
+
+msgid "Shown"
+msgstr "Angezeigt"
+
+msgid "Hidden"
+msgstr "Ausgeblendet"
+
+msgid "Modern Bottom Menu Style"
+msgstr "Modernes unteres Menüdesign"
+
+msgid "Soft Color Accents (Color Screens)"
+msgstr "Sanfte Farbakzente (Farbbildschirme)"
+
+msgid "Chapter Ticks on Navigation Bar"
+msgstr "Kapitelmarkierungen auf der Leiste"
+
+msgid "Page Navigation Strip"
+msgstr "Seiten-Navigationsleiste"
+
+msgid "Skip Short Books Under"
+msgstr "Kurze Bücher überspringen"
+
+msgid "Daily Goal Target"
+msgstr "Tagesziel (Seiten)"
+
+msgid "Loading page preview..."
+msgstr "Seitenvorschau wird geladen..."
+
+msgid "Page %d / %d (%d%%)"
+msgstr "Seite %d / %d (%d%%)"
+
+msgid "Page %d / %d"
+msgstr "Seite %d / %d"
+
+msgid "Book Finish Goal Days"
+msgstr "Zieltage"
+
+msgid "🔒 Disable Lock Layout first before resetting settings."
+msgstr "🔒 Deaktivieren Sie zuerst die Sperre, bevor Sie zurücksetzen."
+
+msgid "p./hr"
+msgstr "S./Std."
+
+msgid "Welcome to Physical Page Sync Pro"
+msgstr "Willkommen bei Physical Page Sync Pro"
+
+msgid "Sync your e-reader pages with the real printed book for accurate reading speed, page numbers, and goals."
+msgstr "Synchronisiere deine E-Reader-Seiten mit dem gedruckten Buch für genaue Lesegeschwindigkeit, Seitenzahlen und Ziele."
+
+msgid "Start Setup Wizard"
+msgstr "Einrichtungsassistent starten"
+
+msgid "Start"
+msgstr "Starten"
+
+msgid "Choose Page Count Method"
+msgstr "Methode für Seitenzahl wählen"
+
+msgid "How would you like to enter the physical page count for this book?"
+msgstr "Wie möchten Sie die physische Seitenzahl dieses Buches eingeben?"
+
+msgid "Fetch Online"
+msgstr "Online abrufen"
+
+msgid "Back"
+msgstr "Zurück"
+
+msgid "Searching online for page count..."
+msgstr "Seitenzahl wird online gesucht..."
+
+msgid "Book title not found in metadata."
+msgstr "Buchtitel in den Metadaten nicht gefunden."
+
+msgid "No internet connection. Please connect to Wi-Fi and try again."
+msgstr "Keine Internetverbindung. Bitte mit WLAN verbinden und erneut versuchen."
+
+msgid "Could not fetch page count online: %s"
+msgstr "Seitenzahl konnte nicht online abgerufen werden: %s"
+
+msgid "No matching edition found online for \"%s\"."
+msgstr "Keine passende Ausgabe online gefunden für „%s“."
+
+msgid "Select Edition"
+msgstr "Ausgabe wählen"
+
+msgid "%d pages — %s"
+msgstr "%d Seiten — %s"
+
+msgid "Confirm Page Count"
+msgstr "Seitenzahl bestätigen"
+
+msgid "Confirm"
+msgstr "Bestätigen"
+
+msgid "Reading Session Complete"
+msgstr "Lesesitzung beendet"
+
+msgid "Pages Read"
+msgstr "Gelesene Seiten"
+
+msgid "Duration"
+msgstr "Dauer"
+
+msgid "Avg. Pace"
+msgstr "Ø Tempo"
+
+msgid "Book Progress"
+msgstr "Buchfortschritt"
+
+msgid "%s/page"
+msgstr "%s/Seite"
+
+msgid "Pause Statistics"
+msgstr "Statistik pausieren"
+
+msgid "Paused"
+msgstr "Pausiert"
+
+msgid "Recording"
+msgstr "Aktiv"
+
+msgid "Statistics Paused"
+msgstr "Statistik pausiert"
+
+msgid ""
+"Statistics have been paused for 1 minute.\n"
+"Would you like to resume recording statistics?"
+msgstr ""
+"Die Statistik ist seit 1 Minute pausiert.\n"
+"Möchten Sie die Aufzeichnung wieder starten?"
+
+msgid "Yes, Resume"
+msgstr "Ja, fortsetzen"
+
+msgid "No, Keep Paused"
+msgstr "Nein, pausiert lassen"
+
+msgid "Statistics recording resumed."
+msgstr "Statistikaufzeichnung fortgesetzt."
+
+msgid "Set Physical Page Count"
+msgstr "Physische Seitenzahl festlegen"
+
+msgid "Physical Page Count (%d)"
+msgstr "Physische Seitenzahl (%d)"
+
+msgid "Saved %d physical pages. Ratio will auto-sync when you open the book."
+msgstr "%d physische Seiten gespeichert. Das Verhältnis wird beim Öffnen automatisch synchronisiert."
+
+msgid "Page View"
+msgstr "Seite"
+
+msgid "3-Page Grid"
+msgstr "3er-Ansicht"
+
+msgid "Chapters"
+msgstr "Kapitel"
+
+msgid "Page %d"
+msgstr "Seite %d"
+
+msgid "No chapters found in this book."
+msgstr "Keine Kapitel in diesem Buch gefunden."
+
+msgid "No bookmarks or highlights yet."
+msgstr "Noch keine Lesezeichen oder Markierungen."
+
+msgid "Notes"
+msgstr "Notizen"
+
+msgid "No notes in this book yet."
+msgstr "Noch keine Notizen in diesem Buch."
+
+msgid "Chapter Lengths"
+msgstr "Kapitellängen"
+
+msgid "p."
+msgstr "S."
+
+msgid "Accent Color"
+msgstr "Akzentfarbe"
+
+
+msgid "Legacy Physical Page Sync patch detected and automatically deactivated:\n\n• %s\n\nRestart KOReader now to apply Physical Page Sync Pro cleanly?"
+msgstr "Älterer Physical Page Sync-Patch erkannt und automatisch deaktiviert:\n\n• %s\n\nKOReader jetzt neu starten, um Physical Page Sync Pro sauber zu laden?"
+
+msgid "Restart KOReader"
+msgstr "KOReader neu starten"
+
+msgid "Later"
+msgstr "Später"
