@@ -12,7 +12,7 @@ This repository now includes **two editions** so you can pick what fits your set
 
 1. **Physical Page Sync Pro (`physicalpagesyncpro.koplugin`) — v4.0** *(Recommended)*
    A full KOReader plugin with its own bottom menu tab, live page preview, live-preview reading layout profiles, online page count lookup, library long-press setup, and a cleaner modern UI.
-2. **Physical Page Sync Lite (`2-physical-page-sync.lua`) — v3.12**
+2. **Physical Page Sync Lite (`2-physical-page-sync.lua`) — v3.10**
    The original lightweight user patch. No extra UI tabs or visual overhaul — just the core sync engine, stats aggregation, layout lock, and Book Map alignment inside KOReader's standard menus.
 
 > **Upgrading from the Lite patch (`v3.x`)?** You don't even have to delete the old patch manually. On first launch, Physical Page Sync Pro (`v4.0`) automatically detects any active `2-physical-page-sync*.lua` (and `1-physical-page-sync-lang*.lua`) files in your `koreader/patches/` folder, safely deactivates them by renaming them to `.lua.disabled`, and prompts you for a one-tap KOReader restart so everything runs cleanly with zero conflicts.
