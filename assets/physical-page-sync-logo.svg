@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" fill="none">
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="#18191B"/>
+  <rect x="6" y="6" width="116" height="116" rx="28" stroke="#0EA5E9" stroke-width="5"/>
+  <!-- Open book pages -->
+  <path d="M27 38C27 35.2386 29.2386 33 32 33H52C58.6274 33 64 38.3726 64 45V91C64 86.5817 60.4183 83 56 83H32C29.2386 83 27 80.7614 27 78V38Z" fill="#FFFFFF"/>
+  <path d="M101 38C101 35.2386 98.7614 33 96 33H76C69.3726 33 64 38.3726 64 45V91C64 86.5817 67.5817 83 72 83H96C98.7614 83 101 80.7614 101 78V38Z" fill="#FFFFFF" fill-opacity="0.9"/>
+  <!-- Subtle page text lines -->
+  <rect x="35" y="45" width="20" height="3.6" rx="1.8" fill="#18191B" fill-opacity="0.22"/>
+  <rect x="35" y="53" width="16" height="3.6" rx="1.8" fill="#18191B" fill-opacity="0.22"/>
+  <rect x="35" y="61" width="18" height="3.6" rx="1.8" fill="#18191B" fill-opacity="0.22"/>
+  <rect x="73" y="45" width="20" height="3.6" rx="1.8" fill="#18191B" fill-opacity="0.22"/>
+  <rect x="73" y="53" width="15" height="3.6" rx="1.8" fill="#18191B" fill-opacity="0.22"/>
+  <rect x="73" y="61" width="18" height="3.6" rx="1.8" fill="#18191B" fill-opacity="0.22"/>
+  <!-- Sync badge centered on bottom spine -->
+  <circle cx="64" cy="84" r="15" fill="#18191B" stroke="#0EA5E9" stroke-width="4.5"/>
+  <path d="M56.5 81.5H70.5M70.5 81.5L66.8 77.8M71.5 86.5H57.5M57.5 86.5L61.2 90.2" stroke="#0EA5E9" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
