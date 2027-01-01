@@ -4,16 +4,16 @@
   <p><em>Real book pages, not screen turns — accurate EPUB page sync &amp; reading stats for KOReader.</em></p>
   <p>
     <a href="https://github.com/yanllsama/koreader-physical-page-sync/releases/latest">
-      <img src="https://flat.badgen.net/github/release/yanllsama/koreader-physical-page-sync?label=Release&color=0EA5E9&labelColor=18191B&icon=github" alt="Release">
+      <img src="https://img.shields.io/github/v/release/yanllsama/koreader-physical-page-sync?style=flat&label=Release&color=0EA5E9&labelColor=18191B&logo=github&logoColor=white" alt="Release">
     </a>
     <a href="https://github.com/yanllsama/koreader-physical-page-sync/releases">
-      <img src="https://flat.badgen.net/github/assets-dl/yanllsama/koreader-physical-page-sync?label=Downloads&color=0EA5E9&labelColor=18191B" alt="Downloads">
+      <img src="https://img.shields.io/github/downloads/yanllsama/koreader-physical-page-sync/total?style=flat&label=Downloads&color=0EA5E9&labelColor=18191B" alt="Downloads">
     </a>
     <a href="https://github.com/yanllsama/koreader-physical-page-sync/commits/main">
-      <img src="https://flat.badgen.net/github/last-commit/yanllsama/koreader-physical-page-sync?label=Updated&color=0EA5E9&labelColor=18191B" alt="Updated">
+      <img src="https://img.shields.io/github/last-commit/yanllsama/koreader-physical-page-sync?style=flat&label=Updated&color=0EA5E9&labelColor=18191B" alt="Updated">
     </a>
     <a href="LICENSE">
-      <img src="https://flat.badgen.net/github/license/yanllsama/koreader-physical-page-sync?label=License&color=0EA5E9&labelColor=18191B" alt="AGPLv3 License">
+      <img src="https://img.shields.io/github/license/yanllsama/koreader-physical-page-sync?style=flat&label=License&color=0EA5E9&labelColor=18191B" alt="AGPLv3 License">
     </a>
   </p>
   <p>
